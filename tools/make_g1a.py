@@ -869,6 +869,36 @@ def build(b):
     b.add(u, type='write', q=f'媽媽買了 {a_} 個蘋果和 {b_} 個橘子，一共買了幾個水果？\n請寫算式和答案。', a=a_ + b_, op='+', unit='個')
     u['mix'] = QT.MIX_CALC
 
+    # ---------- 一上總複習的跨單元題（2026-12-05）：不單獨列在單元表，只在「一上總複習」裡出 ----------
+    u = b.unit('u13', '總複習', '', lim=30)
+    b.sec = 'Z'
+    for _ in range(2):
+        n = ri(5, 10); p = ri(1, n - 1)
+        b.fill(u, f'{n} 可以分成 {p} 和 {{}}，所以 {p} + {{}} = {n}，{n} - {p} = {{}}', [n - p, n - p, n - p])
+    n = ri(13, 27); b.fill(u, f'比 {n} 多 3 的數是 {{}}，比 {n} 少 3 的數是 {{}}', [n + 3, n - 3])
+    t, o = pick([1, 2]), ri(1, 9); n = t * 10 + o; m = ri(10, 30)
+    while m == n: m = ri(10, 30)
+    b.fill(u, f'{{{{tens:{t}:{o}}}}}這是 {{}}，它比 {m} {"大" if n > m else "小"}，相差 {{}}', [n, abs(n - m)])
+    vals = []
+    while len(vals) < 3:
+        op = pick('+-'); x, y = g10(op); v = x + y if op == '+' else x - y
+        if v not in [w for w, _ in vals]: vals.append((v, f'{x} {op} {y}'))
+    b.order(u, '先算一算，再從小排到大，依序點一點', vals)
+    a_, b_ = g10('+'); x = ri(10, 20)
+    b.cmp(u, f'比大小：{a_} + {b_} ○ {x}', a_ + b_, x)
+    p, q = b.sample(range(1, 6), 2); it = sh(['triangle'] * p + ['circle'] * q)
+    b.add(u, type='write', q=f'{{{{shapes:{",".join(it)}}}}}三角形和圓形合起來有幾個？請寫算式和答案。', a=p + q, op='+', unit='個')
+    row = b.sample(ANIMALS, 7); k = ri(1, 5)
+    b.fill(u, f'{{{{row:{",".join(row)}}}}}{row[k]} 從左邊數來是第 {{}} 個，從右邊數來是第 {{}} 個', [k + 1, 7 - k])
+    h = ri(1, 11); w = pick(['早', '晚'])
+    b.choice_fixed(u, f'哪一個時間比較{w}？', [f'{{{{clock:{h}:0}}}}', f'{{{{clock:{h}:30}}}}'], 0 if w == '早' else 1)
+    for ops in ['+-', '-+']: b.chain(u, pick(CHAIN_T[ops]), ops, g3)
+    b.story_judge(u, BOTH, '?', g10)
+    b.draw_sub(u, pick(QT.DRAW_SUB), g10)
+    x, y = b.sample(range(2, 9), 2); w = pick(['長', '短'])
+    b.tf(u, f'紅色{{{{gridbar:{x}:#f28b82:9}}}}藍色{{{{gridbar:{y}:#8ab4f8:9}}}}紅色比藍色{w} {abs(x - y)} 格。', (x > y) == (w == '長'))
+    u['mix'] = {'match': 1, 'draw': 1, 'tf': 2, 'choice': 2, 'fill': 3, 'write': 1}
+
     b.sec = None
     QT.reorg(b, [
         dict(id='u1', num='1', title='10以內的數', lim=10, secs=[('1-1', '1～5的數'), ('1-2', '6～10的數'), ('1-3', '點數與對應')], mix=QT.MIX_NUM),
@@ -885,6 +915,7 @@ def build(b):
         dict(id='u9', num='9', title='時間', lim=12, secs=[('9-1', '事件的先後'), ('9-2', '幾點鐘'), ('9-3', '幾點半'), ('9-4', '我的一天'), ('9-5', '時間的前後')]),
         dict(id='u12', num='★', title='學習加油讚（二）', desc='6～9 單元綜合複習', lim=30, secs=[('B1', '綜合與應用'), ('B2', '生活中找數學')],
              pool=['u6', 'u7', 'u8', 'u9'], poolSec='B1'),
+        dict(id='u13', num='', title='總複習挑戰題', hidden=True, lim=30, secs=[('Z', '')]),
     ], {
         'u1': {'1-1': '1-3', '1-2': '4-6', '1-3': '12,13,19,27,31-33,35,36,39',
                '3-1': '8-11,18,20,24,28,30,40', '3-3': '14-17,21-23,25,26,34,37,38', '4-3': '7,29'},
@@ -907,3 +938,17 @@ QT.write_bank(out, '1a', '一年級上學期', units,
               '   題型 type：tf 是非、choice 選擇、fill 填空（{} 是要填的格子）、match 連連看、order 排順序、write 手寫算式、draw 畫○、ring 十個一圈\n'
               '   圖示：{{pics:🍎:5}} {{clock:3:30}} {{bar:長度:顏色}} {{shape:triangle}} {{row:🐶,🐱}} {{tens:2:3}} {{measure:4}} */\n')
 QT.stats(units)
+
+# 模擬考與總複習（2026-12-05）：期中考 1～5 單元＋加油讚一，期末考 6～9 單元＋加油讚二（翰林一上，期末考後半冊）。
+# review: True 的是「總複習」：每個單元平均抽題、每題即時對答案（js/app.js）。
+EXAMS = [
+    {'id': 'mid', 'title': '期中模擬考', 'spread': True, 'desc': '第 1～5 單元（10以內的數～認識形狀）', 'n': 20,
+     'units': ['u1', 'u2', 'u3', 'u4', 'u5', 'u11'], 'mix': {'tf': 4, 'choice': 5, 'fill': 8, 'match': 2, 'draw': 1}},
+    {'id': 'final', 'title': '期末模擬考', 'spread': True, 'desc': '第 6～9 單元（加法、減法、30以內的數、時間）', 'n': 20,
+     'units': ['u6', 'u7', 'u8', 'u9', 'u12'], 'mix': {'tf': 3, 'choice': 4, 'fill': 6, 'match': 2, 'draw': 1, 'write': 4}},
+    {'id': 'review', 'title': '一上總複習', 'desc': '全冊 9 個單元和加油讚，每個單元平均出題，每題馬上對答案', 'n': 20, 'review': True,
+     'units': ['u1', 'u2', 'u3', 'u4', 'u5', 'u11', 'u6', 'u7', 'u8', 'u9', 'u12', 'u13']},
+]
+import json as _json
+with open(out, 'a', encoding='utf-8') as f:
+    f.write('window.QBANK["1a"].exams = ' + _json.dumps(EXAMS, ensure_ascii=False) + ';\n')

@@ -148,6 +148,11 @@
         });
         return shuffle(all).slice(0, ex.n);
       }
+      if (ex.spread) {   // 數學模擬考：各單元輪流排，題目多的單元不會佔掉整張考卷
+        const qs = bank.units.filter(u => ex.units.includes(u.id)).map(u => shuffle(u.questions.map(q => ({ q, u }))));
+        for (let i = 0; qs.some(x => i < x.length); i++) qs.forEach(x => { if (i < x.length) ep.push(x[i]); });
+        return byMix(ep, ex.mix, ex.n);
+      }
       bank.units.forEach(u => { if (ex.units.includes(u.id)) u.questions.forEach(q => ep.push({ q, u })); });
       return byMix(shuffle(ep), ex.mix, ex.n);
     }

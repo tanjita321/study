@@ -1056,3 +1056,15 @@ QT.write_bank(out, '1b', '一年級下學期', units,
               '   圖示：{{coins:50,10}} {{tenframe:9:4}} {{cubes:3,2}} {{solid:cyl}} {{fig:house}} {{gridbar:5:顏色:10}} {{nline:30:50:5:A=38}}\n'
               '         {{split:8:3:□}} {{packs:🍬:3:4}} {{items:🍎,🍌}} {{cal:2027:3:10}} {{tbl:a|b;c|d}} {{pgraph:🍎=5}} {{hgrid:41:3:45=A}} {{shelf:🍎,🍌;🐶}} */\n')
 QT.stats(units)
+
+# 模擬考（2026-12-05）：期中考 1～5 單元＋加油讚一，期末考 6～9 單元＋加油讚二（翰林一下單元順序，等拿到課本再對）
+EXAMS = [
+    {'id': 'mid', 'title': '期中模擬考', 'spread': True, 'desc': '第 1～5 單元（20以內的加減、長度、100以內的數、形狀與形體）', 'n': 20,
+     'units': ['u3', 'u2', 'u5', 'u1', 'u4', 'u11'], 'mix': {'tf': 3, 'choice': 4, 'fill': 7, 'match': 2, 'draw': 1, 'write': 3}},
+    {'id': 'final', 'title': '期末模擬考', 'spread': True, 'desc': '第 6～9 單元（錢幣、日期、兩位數加減、分類整理）', 'n': 20,
+     'units': ['u7', 'u8', 'u6', 'u9', 'u12'], 'mix': {'tf': 3, 'choice': 5, 'fill': 7, 'match': 2, 'write': 3}},
+]
+import json as _json
+with open(out, 'a', encoding='utf-8') as f:
+    f.write('window.QBANK["1b"].exams = ' + _json.dumps(EXAMS, ensure_ascii=False) + ';\n')
+
