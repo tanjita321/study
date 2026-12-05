@@ -264,7 +264,7 @@
       i += used;
     }
     // 冊別名稱「一上」「一下」單獨出現時，「一」唸本調 ㄧ（「點一下」的一下仍照變調）
-    if (cs.length === 2 && cs[0] === '一' && (cs[1] === '上' || cs[1] === '下')) { rd[0] = 'ㄧ'; fixed[0] = true; }
+    if (cs[0] === '一' && (cs[1] === '上' || cs[1] === '下') && (cs.length === 2 || cs.slice(2).join('') === '總複習')) { rd[0] = 'ㄧ'; fixed[0] = true; }   // 一上總複習也一樣
     const base = rd.slice();
     for (let i = 0; i < cs.length; i++) {
       if (fixed[i]) continue;   // 詞語裡有指定讀音的就不變調

@@ -648,6 +648,9 @@ EXAMS = [
      'mix': {'choice': 9, 'hand': 5, 'tf': 3, 'match': 3}},
     {'id': 'final', 'title': '期末模擬考', 'desc': '數字遊戲、魔法文字、第一～七課、語文天地一二、閱讀', 'units': ['u3', 'u4', 'u5', 'u6', 'u7', 'u8', 'u9', 'u10', 'u11', 'u12', 'u13'], 'n': 25,
      'mix': {'choice': 10, 'hand': 8, 'tf': 3, 'match': 2}},
+    # v1.16 一上總複習：13 個單元每個抽 2 題（照單元題型比例），一般練習模式，每題即時對答案
+    {'id': 'review', 'title': '一上總複習', 'desc': '首冊注音到第七課、語文天地、閱讀，每個單元都會出到', 'review': True,
+     'units': ORDER, 'n': 26, 'mix': {}},
 ]
 import json as _json
 with open(out, 'a', encoding='utf-8') as f:

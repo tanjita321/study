@@ -121,7 +121,7 @@
       <div class="crumb"><a href="#/">← ${Z('回首頁')}</a></div>
       <h1>${Z((subjOf(gid) === 'chinese' ? '國語 ' : '數學 ') + g.full)}</h1>
       <div class="mixed"><a class="btn big primary" href="#/play/${gid}/all/mix">${Z(`🎲 綜合測驗（隨機 ${ROUND} 題）`)}</a>
-        ${(bank.exams || []).map(ex => `<a class="btn big exam" href="#/play/${gid}/${ex.id}/exam">${Z(`📝 ${ex.title}（${ex.n} 題）`)}<small>${Z(ex.desc || '')}</small></a>`).join('')}</div>
+        ${(bank.exams || []).map(ex => `<a class="btn big exam" href="#/play/${gid}/${ex.id}/exam">${Z(`${ex.review ? '📚' : '📝'} ${ex.title}（${ex.n} 題）`)}<small>${Z(ex.desc || '')}</small></a>`).join('')}</div>
       <div class="units">${cards}</div>`;
   }
 
@@ -138,6 +138,16 @@
       const ex = (bank.exams || []).find(e => e.id === unitId);
       if (!ex) return [];
       const ep = [];
+      if (ex.review) {   // 總複習：每個單元平均抽題（照單元自己的題型比例），沒寫過、答錯過的先出
+        const us = bank.units.filter(u => ex.units.includes(u.id)), k = Math.ceil(ex.n / us.length);
+        let all = [];
+        us.forEach(u => {
+          const p = u.questions.map(q => ({ q, u }));
+          const fresh = shuffle(p.filter(x => !L[x.q.id])), wrong = shuffle(p.filter(x => isWrong(L[x.q.id]))), old = shuffle(p.filter(x => L[x.q.id] && !isWrong(L[x.q.id])));
+          all = all.concat(byMix(fresh.concat(wrong, old), u.mix || MIX_DEFAULT, k));
+        });
+        return shuffle(all).slice(0, ex.n);
+      }
       bank.units.forEach(u => { if (ex.units.includes(u.id)) u.questions.forEach(q => ep.push({ q, u })); });
       return byMix(shuffle(ep), ex.mix, ex.n);
     }
@@ -176,7 +186,7 @@
     if (!list.length) return viewMsg('沒有需要重練的題目，太棒了！');
     const u = bank.units.find(x => x.id === unitId);
     const ex = mode === 'exam' && (bank.exams || []).find(e => e.id === unitId);
-    session = { gid, unitId, mode, sec, list, i: 0, results: [], answers: [], exam: !!ex, title: ex ? ex.title : u ? u.title + (sec && secName(u, sec) ? `・${secName(u, sec)}` : '') : '綜合測驗' };
+    session = { gid, unitId, mode, sec, list, i: 0, results: [], answers: [], exam: !!ex && !ex.review, title: ex ? ex.title : u ? u.title + (sec && secName(u, sec) ? `・${secName(u, sec)}` : '') : '綜合測驗' };
     window.scrollTo(0, 0);
     showQuestion();
   }
@@ -275,6 +285,8 @@
     const bk = banks[s.gid];
     if (s.unitId === 'all') bk.units.forEach(u => { if (!u.hidden) u.questions.forEach(q => { if (!L[q.id]) left++; }); });
     else { const uu = bk.units.find(x => x.id === s.unitId); if (uu) unitPool(bk, uu, s.sec).forEach(({ q }) => { if (!L[q.id]) left++; }); }
+    const rv = s.mode === 'exam' && (bk.exams || []).find(e => e.id === s.unitId);   // 總複習
+    if (rv) bk.units.forEach(u => { if (rv.units.includes(u.id)) u.questions.forEach(q => { if (!L[q.id]) left++; }); });
     app.innerHTML = `
       <div class="card summary">
         <div class="stars">${'⭐'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
