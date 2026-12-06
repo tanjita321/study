@@ -941,7 +941,12 @@ QT.stats(units)
 
 # 模擬考與總複習（2026-12-05）：期中考 1～5 單元＋加油讚一，期末考 6～9 單元＋加油讚二（翰林一上，期末考後半冊）。
 # review: True 的是「總複習」：每個單元平均抽題、每題即時對答案（js/app.js）。
+# v1.18 小複習（small: True）：每 2～3 個單元一組，題數跟家長區設定的「每回題數」，每單元平均出題、即時對答案。
 EXAMS = [
+    {'id': 'r1', 'title': '小複習：第 1～3 單元', 'desc': '10以內的數、比長短、順序與多少', 'review': True, 'small': True, 'n': 10, 'units': ['u1', 'u2', 'u3']},
+    {'id': 'r2', 'title': '小複習：第 4～5 單元', 'desc': '分與合、認識形狀', 'review': True, 'small': True, 'n': 10, 'units': ['u4', 'u5']},
+    {'id': 'r3', 'title': '小複習：第 6～7 單元', 'desc': '10以內的加法、10以內的減法', 'review': True, 'small': True, 'n': 10, 'units': ['u6', 'u7']},
+    {'id': 'r4', 'title': '小複習：第 8～9 單元', 'desc': '30以內的數、時間', 'review': True, 'small': True, 'n': 10, 'units': ['u8', 'u9']},
     {'id': 'mid', 'title': '期中模擬考', 'spread': True, 'desc': '第 1～5 單元（10以內的數～認識形狀）', 'n': 20,
      'units': ['u1', 'u2', 'u3', 'u4', 'u5', 'u11'], 'mix': {'tf': 4, 'choice': 5, 'fill': 8, 'match': 2, 'draw': 1}},
     {'id': 'final', 'title': '期末模擬考', 'spread': True, 'desc': '第 6～9 單元（加法、減法、30以內的數、時間）', 'n': 20,

@@ -1058,11 +1058,18 @@ QT.write_bank(out, '1b', '一年級下學期', units,
 QT.stats(units)
 
 # 模擬考（2026-12-05）：期中考 1～5 單元＋加油讚一，期末考 6～9 單元＋加油讚二（翰林一下單元順序，等拿到課本再對）
+# v1.18 小複習（small: True，題數跟家長設定）與一下總複習（review: True，每單元平均、即時對答案）
 EXAMS = [
+    {'id': 'r1', 'title': '小複習：第 1～3 單元', 'desc': '20以內的加法、長度、20以內的減法', 'review': True, 'small': True, 'n': 10, 'units': ['u3', 'u2', 'u5']},
+    {'id': 'r2', 'title': '小複習：第 4～5 單元', 'desc': '100以內的數、形狀與形體', 'review': True, 'small': True, 'n': 10, 'units': ['u1', 'u4']},
+    {'id': 'r3', 'title': '小複習：第 6～7 單元', 'desc': '數數看有多少元、幾月幾日星期幾', 'review': True, 'small': True, 'n': 10, 'units': ['u7', 'u8']},
+    {'id': 'r4', 'title': '小複習：第 8～9 單元', 'desc': '兩位數的加減法、分類整理', 'review': True, 'small': True, 'n': 10, 'units': ['u6', 'u9']},
     {'id': 'mid', 'title': '期中模擬考', 'spread': True, 'desc': '第 1～5 單元（20以內的加減、長度、100以內的數、形狀與形體）', 'n': 20,
      'units': ['u3', 'u2', 'u5', 'u1', 'u4', 'u11'], 'mix': {'tf': 3, 'choice': 4, 'fill': 7, 'match': 2, 'draw': 1, 'write': 3}},
     {'id': 'final', 'title': '期末模擬考', 'spread': True, 'desc': '第 6～9 單元（錢幣、日期、兩位數加減、分類整理）', 'n': 20,
      'units': ['u7', 'u8', 'u6', 'u9', 'u12'], 'mix': {'tf': 3, 'choice': 5, 'fill': 7, 'match': 2, 'write': 3}},
+    {'id': 'review', 'title': '一下總複習', 'desc': '全冊 9 個單元和加油讚，每個單元平均出題，每題馬上對答案', 'n': 20, 'review': True,
+     'units': ['u3', 'u2', 'u5', 'u1', 'u4', 'u11', 'u7', 'u8', 'u6', 'u9', 'u12']},
 ]
 import json as _json
 with open(out, 'a', encoding='utf-8') as f:

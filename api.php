@@ -8,6 +8,8 @@
  *   POST api.php?action=review&p=kid        家長改判（{aid, correct}）
  *   POST api.php?action=templates&p=kid     儲存筆跡樣本（{templates:{...}}）
  *   POST api.php?action=delete&p=kid        刪除作答紀錄（{aids:[...]}），連同手寫圖片
+ *   POST api.php?action=progress&p=kid      寫到一半的進度（{items:{key:{...,ts}}}，ts 較新的才寫入；{del:1} 代表寫完或重來）
+ *   POST api.php?action=settings&p=kid      家長設定（{settings:{round:10}}）
  */
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -34,14 +36,14 @@ if ($action === 'ping') {
   out(['ok' => true, 'php' => PHP_VERSION, 'writable' => $writable, 'imgWritable' => is_dir($imgDir) && is_writable($imgDir)]);
 }
 
-function emptyData() { return ['attempts' => [], 'templates' => new stdClass(), 'updated' => 0]; }
+function emptyData() { return ['attempts' => [], 'templates' => new stdClass(), 'progress' => new stdClass(), 'settings' => new stdClass(), 'updated' => 0]; }
 
 if ($action === 'load') {
   if (!file_exists($file)) out(['ok' => true, 'writable' => $writable, 'data' => emptyData()]);
   $raw = file_get_contents($file);
   $data = json_decode($raw, true);
   if (!is_array($data)) out(['ok' => false, 'error' => '紀錄檔讀不懂（可能損壞），請看 records 資料夾'], 500);
-  if (empty($data['templates'])) $data['templates'] = new stdClass();
+  foreach (['templates', 'progress', 'settings'] as $k) if (empty($data[$k])) $data[$k] = new stdClass();
   out(['ok' => true, 'writable' => $writable, 'data' => $data]);
 }
 
@@ -63,6 +65,8 @@ if (!is_array($data)) {
 }
 if (!isset($data['attempts'])) $data['attempts'] = [];
 if (!isset($data['templates']) || !is_array($data['templates'])) $data['templates'] = [];
+if (!isset($data['progress']) || !is_array($data['progress'])) $data['progress'] = [];
+if (!isset($data['settings']) || !is_array($data['settings'])) $data['settings'] = [];
 
 $result = ['ok' => true];
 
@@ -113,6 +117,21 @@ if ($action === 'attempts') {
   }
   $data['attempts'] = $keep;
   $result['deleted'] = $n;
+} elseif ($action === 'progress') {
+  $items = isset($body['items']) && is_array($body['items']) ? $body['items'] : [];
+  foreach ($items as $k => $v) {
+    $k = preg_replace('/[^a-zA-Z0-9_|.\-]/u', '', (string)$k);
+    if ($k === '' || !is_array($v) || strlen(json_encode($v)) > 20000) continue;
+    $old = isset($data['progress'][$k]) ? $data['progress'][$k] : null;
+    if ($old && isset($old['ts'], $v['ts']) && $old['ts'] > $v['ts']) continue;   // 別台裝置有更新的進度
+    $data['progress'][$k] = $v;
+  }
+  // 寫完或重來的標記放一個月後清掉
+  foreach ($data['progress'] as $k => $v) if (!empty($v['del']) && isset($v['ts']) && $v['ts'] < (time() - 30 * 86400) * 1000) unset($data['progress'][$k]);
+} elseif ($action === 'settings') {
+  foreach ((isset($body['settings']) && is_array($body['settings']) ? $body['settings'] : []) as $k => $v) {
+    if (preg_match('/^[a-zA-Z0-9_]{1,30}$/', $k) && (is_scalar($v) || $v === null)) $data['settings'][$k] = $v;
+  }
 } elseif ($action === 'templates') {
   $data['templates'] = isset($body['templates']) && is_array($body['templates']) ? $body['templates'] : [];
 } else {
@@ -121,7 +140,7 @@ if ($action === 'attempts') {
 }
 
 $data['updated'] = time();
-if (empty($data['templates'])) $data['templates'] = new stdClass();
+foreach (['templates', 'progress', 'settings'] as $k) if (empty($data[$k])) $data[$k] = new stdClass();
 ftruncate($fp, 0);
 rewind($fp);
 fwrite($fp, json_encode($data, JSON_UNESCAPED_UNICODE));

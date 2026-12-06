@@ -4,7 +4,9 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const { esc, rich } = R;
   const app = $('#app');
-  const ROUND = 10;
+  // 每回題數：家長區設定（10/15/20，所有裝置共用），單元練習、小複習、綜合測驗照這個；模擬考、總複習題數固定
+  const ROUNDS = [10, 15, 20];
+  const roundN = () => { const v = +Store.setting('round', 10); return ROUNDS.includes(v) ? v : 10; };
   const TYPE_NAME = { tf: '是非題', choice: '選擇題', fill: '填空題', match: '連連看', order: '排順序', write: '手寫算式', draw: '畫圖算算看', ring: '十個一圈', hand: '手寫題' };
   const banks = {};
   // 科目：數學 GRADES、國語 CGRADES（在 data/grades.js）
@@ -92,6 +94,44 @@
   }
   function secName(u, sec) { const s = (u && u.secs || []).find(x => x[0] === sec); return s ? s[1] : ''; }
 
+  /* 「一回」的紀錄：v1.18 起每筆作答記下 rid（第幾回）、rk（單元或考卷 id）、rm（模式）、rn（這回幾題）。
+     一回寫滿 rn 題才算「練過 1 次」，星星看最近一回：答對 6 成 1 顆、8 成 2 顆、全對 3 顆（手寫等爸媽看的不算）。
+     v1.18 以前的紀錄沒有 rid：同一單元連續寫 8 題以上（中間沒有停超過 15 分鐘）算一回。 */
+  const starsOf = (c, t) => !t ? null : c === t ? 3 : c >= t * 0.8 ? 2 : c >= t * 0.6 ? 1 : 0;
+  const starHtml = k => k === null ? '' : `<span class="ustars">${'⭐'.repeat(k)}${'☆'.repeat(3 - k)}</span>`;
+  function roundStats(gid, bank) {
+    const qu = {};
+    bank.units.forEach(u => u.questions.forEach(q => qu[q.id] = u.id));
+    const R2 = {}, out = {};
+    const legacy = [];
+    for (const a of Store.data.attempts) {
+      if (a.grade !== gid) continue;
+      if (!a.rid) { legacy.push(a); continue; }
+      const r = R2[a.rid] = R2[a.rid] || { rk: a.rk, rm: a.rm, rn: a.rn, qs: new Set(), c: 0, p: 0, ts: 0 };
+      if (r.qs.has(a.qid)) continue;
+      r.qs.add(a.qid); if (a.pending) r.p++; else if (a.correct) r.c++; r.ts = Math.max(r.ts, a.ts);
+    }
+    const add = (rk, rm, c, t, ts) => {
+      const k = rm === 'wrong' ? null : rk; if (!k) return;
+      const o = out[k] = out[k] || { count: 0, last: null };
+      o.count++; if (!o.last || ts > o.last.ts) o.last = { c, t, ts };
+    };
+    Object.values(R2).forEach(r => { if (r.qs.size >= r.rn) add(r.rk, r.rm, r.c, r.qs.size - r.p, r.ts); });
+    legacy.sort((x, y) => x.ts - y.ts);
+    let grp = [];
+    const flush = () => { if (grp.length >= 8) { const c = grp.filter(a => !a.pending && a.correct).length, t = grp.filter(a => !a.pending).length; add(qu[grp[0].qid] || grp[0].unit, 'new', c, t, grp[grp.length - 1].ts); } grp = []; };
+    for (const a of legacy) {
+      const u = qu[a.qid] || a.unit, prev = grp[grp.length - 1];
+      if (prev && ((qu[prev.qid] || prev.unit) !== u || a.ts - prev.ts > 15 * 60000)) flush();
+      grp.push(a);
+    }
+    flush();
+    return out;
+  }
+  const pkey = (gid, unitId, mode, sec) => [gid, unitId, mode, sec || ''].join('|');
+  const playHref = p => `#/play/${p.gid}/${p.unitId}/${p.mode}${p.sec ? '/' + encodeURIComponent(p.sec) : ''}`;
+  let autoResume = null;   // 從「繼續寫」進來的，不再問一次
+
   async function viewGrade(gid) {
     const g = findGrade(gid);
     if (g) { try { sessionStorage.setItem(SUBJ_KEY, subjOf(gid)); } catch (e) { } }
@@ -101,35 +141,71 @@
     let bank;
     try { bank = await loadBank(g); } catch (e) { return viewMsg(e.message); }
     const L = Store.latestByQ();
-    const cards = bank.units.filter(u => !u.hidden).map((u, i) => {
-      const pool = unitPool(bank, u), total = pool.length;
-      let done = 0, right = 0, wrong = 0, pend = 0;
-      pool.forEach(({ q }) => { const s = L[q.id]; if (s) { done++; s.last.correct ? right++ : s.last.pending ? pend++ : wrong++; } });
-      const pct = Math.round(done / total * 100);
+    const RS = roundStats(gid, bank);
+    const progs = Store.allProgress().filter(p => p.gid === gid).sort((a, b) => b.ts - a.ts);
+    const progOf = id => progs.find(p => p.unitId === id);
+    const progTag = p => p ? `<a class="tag paused" data-key="${esc(p.key)}" href="${playHref(p)}">${Z(`⏸ 還沒寫完 ${p.i}/${p.n}`)}</a>` : '';
+    const doneLine = (id, exam) => { const r = RS[id]; if (!r) return ''; return exam ? `<span class="done">${Z(`考過 ${r.count} 次・上次 ${r.last.t ? Math.round(r.last.c / r.last.t * 100) + ' 分' : '等爸媽批改'}`)}</span>` : `<span class="done">${starHtml(starsOf(r.last.c, r.last.t))}${Z(`練過 ${r.count} 次`)}</span>`; };
+    const startBtn = (id, href, p, exam) => `<a class="btn primary"${p ? ` data-key="${esc(p.key)}"` : ''} href="${p ? playHref(p) : href}">${Z(p ? '繼續寫' : RS[id] ? (exam ? '再考一次' : '再練一次') : (exam ? '開始考試' : '開始練習'))}</a>`;
+    const unitCard = (u, i) => {
+      let right = 0, wrong = 0, pend = 0;
+      unitPool(bank, u).forEach(({ q }) => { const s = L[q.id]; if (s) { s.last.correct ? right++ : s.last.pending ? pend++ : wrong++; } });
+      const p = progOf(u.id);
       const secs = (u.secs || []).map(([sid, nm]) => `<a class="sec" href="#/play/${gid}/${u.id}/new/${encodeURIComponent(sid)}">${/^\d/.test(sid) ? `<i>${esc(sid)}</i>` : ''}${Z(nm)}</a>`).join('');
+      const st = [progTag(p), doneLine(u.id), pend ? `<small>${Z(`等爸媽看 ${pend} 題`)}</small>` : '', wrong ? `<small class="bad">${Z(`待加強 ${wrong} 題`)}</small>` : ''].filter(Boolean).join('');
       return `<div class="unit${u.pool ? ' review' : ''}">
-        <div class="unum">${esc(u.num || String(i + 1))}</div>
+        <div class="unum">${esc(u.num || String(i))}</div>
         <div class="uinfo"><b>${Z(u.title)}</b>${u.desc ? `<small>${Z(u.desc)}</small>` : ''}${secs ? `<div class="secs">${secs}</div>` : ''}
-          <div class="progress"><i style="width:${pct}%"></i></div>
-          <small>${Z(`做過 ${done}/${total} 題・目前答對 ${right} 題`)}${pend ? `・${Z(`等爸媽看 ${pend} 題`)}` : ''}${wrong ? `・<span class="bad">${Z(`待加強 ${wrong} 題`)}</span>` : ''}</small></div>
+          ${st ? `<div class="ustat">${st}</div>` : ''}</div>
         <div class="ubtns">
-          <a class="btn primary" href="#/play/${gid}/${u.id}/new">${Z(done < total ? '開始練習' : '再練一次')}</a>
+          ${startBtn(u.id, `#/play/${gid}/${u.id}/new`, p)}
           ${wrong ? `<a class="btn" href="#/play/${gid}/${u.id}/wrong">${Z('錯題重練')}</a>` : ''}
         </div></div>`;
-    }).join('');
+    };
+    const exCard = (ex, cls, icon, note) => {
+      const p = progOf(ex.id), st = [progTag(p), doneLine(ex.id, cls === 'exam')].filter(Boolean).join('');
+      return `<div class="unit ${cls}">
+        <div class="unum">${icon}</div>
+        <div class="uinfo"><b>${Z(ex.title)}</b><small>${Z((ex.desc || '') + note)}</small>${st ? `<div class="ustat">${st}</div>` : ''}</div>
+        <div class="ubtns">${startBtn(ex.id, `#/play/${gid}/${ex.id}/exam`, p, cls === 'exam')}</div></div>`;
+    };
+    const units = bank.units.filter(u => !u.hidden && !u.pool);
+    const exams = bank.exams || [];
+    // 複習區：小複習照順序，學習加油讚放在它涵蓋的最後一個小複習後面，最後是總複習和綜合測驗
+    const smalls = exams.filter(e => e.review && e.small);
+    const smallHtml = smalls.map(e => exCard(e, 'review', '🔁', ''));
+    const rv = smallHtml.slice();
+    bank.units.filter(u => !u.hidden && u.pool).forEach(u => {
+      let at = -1;
+      smalls.forEach((e, k) => { if (e.units.every(x => u.pool.includes(x))) at = k; });
+      rv.splice(at < 0 ? rv.length : rv.indexOf(smallHtml[at]) + 1, 0, unitCard(u, 0));
+    });
+    exams.filter(e => e.review && !e.small).forEach(e => rv.push(exCard(e, 'review big', '📚', `（${e.n} 題）`)));
+    const mixP = progOf('all');
+    rv.push(`<div class="unit review">
+        <div class="unum">🎲</div>
+        <div class="uinfo"><b>${Z('綜合測驗')}</b><small>${Z('從整冊隨機出題')}</small>${mixP || RS.all ? `<div class="ustat">${progTag(mixP)}${doneLine('all')}</div>` : ''}</div>
+        <div class="ubtns">${startBtn('all', `#/play/${gid}/all/mix`, mixP)}</div></div>`);
+    const ex = exams.filter(e => !e.review);
+    const last = progs[0];
     app.innerHTML = `
       <div class="crumb"><a href="#/">← ${Z('回首頁')}</a></div>
       <h1>${Z((subjOf(gid) === 'chinese' ? '國語 ' : '數學 ') + g.full)}</h1>
-      <div class="mixed"><a class="btn big primary" href="#/play/${gid}/all/mix">${Z(`🎲 綜合測驗（隨機 ${ROUND} 題）`)}</a>
-        ${(bank.exams || []).map(ex => `<a class="btn big exam" href="#/play/${gid}/${ex.id}/exam">${Z(`${ex.review ? '📚' : '📝'} ${ex.title}（${ex.n} 題）`)}<small>${Z(ex.desc || '')}</small></a>`).join('')}</div>
-      <div class="units">${cards}</div>`;
+      ${last ? `<a class="resume-bar" data-key="${esc(last.key)}" href="${playHref(last)}"><span>⏸</span><span>${Z(`上次「${last.title}」還沒寫完（寫了 ${last.i}/${last.n} 題）`)}</span><span class="go">${Z('繼續寫')} →</span></a>` : ''}
+      <h2 class="sect">${Z('📘 單元練習')}</h2>
+      <div class="units">${units.map((u, i) => unitCard(u, i + 1)).join('')}</div>
+      <h2 class="sect">${Z('🔁 複習')}</h2>
+      <div class="units">${rv.join('')}</div>
+      ${ex.length ? `<h2 class="sect">${Z('📝 模擬考')}</h2>
+      <div class="units">${ex.map(e => exCard(e, 'exam', '📝', `（${e.n} 題，寫完才看分數）`)).join('')}</div>` : ''}`;
+    $$('[data-key]').forEach(a => a.addEventListener('click', () => { autoResume = a.dataset.key; }));
   }
 
   function viewMsg(msg) { app.innerHTML = `<div class="crumb"><a href="#/">← 回首頁</a></div><p class="msg">${esc(msg)}</p>`; }
 
   /* ---------------- 練習 ---------------- */
   function pickQuestions(bank, unitId, mode, sec) {
-    const L = Store.latestByQ();
+    const L = Store.latestByQ(), ROUND = roundN();
     let pool = [];
     if (unitId === 'all') bank.units.forEach(u => { if (!u.hidden) u.questions.forEach(q => pool.push({ q, u })); });
     else { const uu = bank.units.find(x => x.id === unitId); if (uu) pool = unitPool(bank, uu, sec); }
@@ -139,14 +215,15 @@
       if (!ex) return [];
       const ep = [];
       if (ex.review) {   // 總複習：每個單元平均抽題（照單元自己的題型比例），沒寫過、答錯過的先出
-        const us = bank.units.filter(u => ex.units.includes(u.id)), k = Math.ceil(ex.n / us.length);
+        const N = ex.small ? ROUND : ex.n;   // 小複習跟家長設定的每回題數
+        const us = bank.units.filter(u => ex.units.includes(u.id)), k = Math.ceil(N / us.length);
         let all = [];
         us.forEach(u => {
           const p = u.questions.map(q => ({ q, u }));
           const fresh = shuffle(p.filter(x => !L[x.q.id])), wrong = shuffle(p.filter(x => isWrong(L[x.q.id]))), old = shuffle(p.filter(x => L[x.q.id] && !isWrong(L[x.q.id])));
           all = all.concat(byMix(fresh.concat(wrong, old), u.mix || MIX_DEFAULT, k));
         });
-        return shuffle(all).slice(0, ex.n);
+        return shuffle(all).slice(0, N);
       }
       if (ex.spread) {   // 數學模擬考：各單元輪流排，題目多的單元不會佔掉整張考卷
         const qs = bank.units.filter(u => ex.units.includes(u.id)).map(u => shuffle(u.questions.map(q => ({ q, u }))));
@@ -182,18 +259,65 @@
   }
 
   let session = null;
-  async function viewPlay(gid, unitId, mode, sec) {
+  async function viewPlay(gid, unitId, mode, sec, fresh) {
     const g = findGrade(gid);
     if (!g) return viewMsg('找不到這一冊');
     let bank;
     try { bank = await loadBank(g); } catch (e) { return viewMsg(e.message); }
+    const key = pkey(gid, unitId, mode, sec), go = autoResume === key;
+    autoResume = null;
+    const saved = !fresh && Store.getProgress(key);
+    if (saved && saved.i > 0 && saved.i < saved.n) {
+      if (go) return resume(bank, saved, key);
+      R.zy.on = zyFor(gid);
+      app.innerHTML = `<div class="crumb"><a href="#/g/${gid}">← ${Z('回單元列表')}</a></div>
+        <div class="card summary resume">
+          <div class="big-mark">⏸</div>
+          <h2>${Z(saved.title)}</h2>
+          <p>${Z(`上次寫到第 ${saved.i} 題（這一回有 ${saved.n} 題），還沒寫完。`)}</p>
+          <div class="dots big">${Array.from({ length: saved.n }, (_, k) => `<i class="${k < saved.i ? (saved.results[k] === 'p' ? 'pd' : saved.results[k] ? 'ok' : 'no') : ''}"></i>`).join('')}</div>
+          <div class="row">
+            <button class="btn primary big" id="goOn">${Z('▶ 繼續寫')}</button>
+            <button class="btn big" id="restart">${Z('↺ 重新開始')}</button>
+          </div>
+          <p class="hint">${Z('重新開始的話，上次寫到一半的這一回就不算了（寫過的題目紀錄還在）。')}</p>
+        </div>`;
+      $('#goOn').onclick = () => resume(bank, saved, key);
+      $('#restart').onclick = () => { Store.setProgress(key, null); viewPlay(gid, unitId, mode, sec, true); };
+      return;
+    }
     const list = pickQuestions(bank, unitId, mode, sec);
     if (!list.length) return viewMsg('沒有需要重練的題目，太棒了！');
     const u = bank.units.find(x => x.id === unitId);
     const ex = mode === 'exam' && (bank.exams || []).find(e => e.id === unitId);
-    session = { gid, unitId, mode, sec, list, i: 0, results: [], answers: [], exam: !!ex && !ex.review, title: ex ? ex.title : u ? u.title + (sec && secName(u, sec) ? `・${secName(u, sec)}` : '') : '綜合測驗' };
+    session = { gid, unitId, mode, sec, key, rid: uid(), list, i: 0, results: [], answers: [], exam: !!ex && !ex.review, title: ex ? ex.title : u ? u.title + (sec && secName(u, sec) ? `・${secName(u, sec)}` : '') : '綜合測驗' };
     window.scrollTo(0, 0);
     showQuestion();
+  }
+  // 接著上次寫到一半的那一回：題目、數字、已經寫的對錯都照上次
+  function resume(bank, p, key) {
+    const QI = {};
+    bank.units.forEach(u => u.questions.forEach(q => QI[q.id] = { q, u }));
+    if (!p.items.every(([qid]) => QI[qid])) { Store.setProgress(key, null); return viewPlay(p.gid, p.unitId, p.mode, p.sec, true); }
+    const list = p.items.map(([qid, uid2, vi]) => {
+      const { q, u } = QI[qid], item = { q, u: bank.units.find(x => x.id === uid2) || u };
+      if (q.variants && vi !== null && vi !== undefined && q.variants[vi]) item.vq = { ...q, ...q.variants[vi], vi };
+      return item;
+    });
+    session = { gid: p.gid, unitId: p.unitId, mode: p.mode, sec: p.sec, key, rid: p.rid, list, i: p.i, results: p.results.slice(), answers: (p.answers || []).slice(), exam: !!p.exam, title: p.title };
+    window.scrollTo(0, 0);
+    showQuestion();
+  }
+  function saveProgress(done) {
+    const s = session;
+    if (!s.key) return;
+    if (done) return Store.setProgress(s.key, null);
+    Store.setProgress(s.key, {
+      gid: s.gid, unitId: s.unitId, mode: s.mode, sec: s.sec || '', title: s.title, rid: s.rid, exam: s.exam,
+      n: s.list.length, i: s.results.length,
+      items: s.list.map(x => [x.q.id, x.u.id, x.vq && x.vq.vi !== undefined ? x.vq.vi : null]),
+      results: s.results, answers: s.exam ? s.answers : [],
+    });
   }
 
   // 單題預覽：#/q/1a/題號（家長檢查題目用）
@@ -252,7 +376,7 @@
       : `<div class="big-mark">✖️</div><div>${Z('再想想看喔！')}<br>${Z('正確答案：')}<span class="ans">${r.answerHtml}</span></div>`;
     s.results[s.i] = r.pending ? 'p' : r.correct;
     if (s.exam) {   // 模擬考：像真的考試，寫完一題就換下一題，最後交卷才看分數
-      saveAttempt(q, u, r);
+      saveAttempt(q, u, r); saveProgress(s.results.length >= s.list.length);
       s.i++; s.i < s.list.length ? showQuestion() : showSummary();
       return;
     }
@@ -262,12 +386,13 @@
     btn.disabled = false;
     btn.onclick = () => { s.i++; s.i < s.list.length ? showQuestion() : showSummary(); };
     fb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    saveAttempt(q, u, r);
+    saveAttempt(q, u, r); saveProgress(s.results.length >= s.list.length);
   }
   function saveAttempt(q, u, r) {
     const s = session;
     Store.addAttempt({
       aid: uid(), qid: q.id, grade: s.gid, unit: u.id, type: q.type, ts: Date.now(), device: deviceName(),
+      ...(s.rid ? { rid: s.rid, rk: s.unitId, rm: s.mode, rn: s.list.length } : {}),
       correct: r.correct, given: r.given, ...(r.extra || {}),
       // 記下這次實際出的題目內容（數字每次不一樣），家長區才看得到當次的題目
       ...(q.type === 'hand' ? { qtext: q.q, ans: q.a, vi: q.vi } : q.vi !== undefined ? {
@@ -282,7 +407,7 @@
 
   function showSummary() {
     const s = session, pd = s.results.filter(x => x === 'p').length, n = s.results.filter(x => x === true).length, t = s.list.length - pd;
-    const stars = !t ? 3 : n === t ? 3 : n >= t * 0.7 ? 2 : n >= t * 0.4 ? 1 : 0;
+    const stars = !t ? 3 : starsOf(n, t);
     if (s.exam) return examSummary(s, n, t, pd);
     const wrongs = s.list.filter((_, k) => !s.results[k]);
     const L = Store.latestByQ();
@@ -298,14 +423,14 @@
         <h1>${Z(t ? `答對 ${n} / ${t} 題` : '全部寫完了！')}</h1>
         ${pd ? `<p>${Z(`還有 ${pd} 題手寫的字，請爸爸媽媽到家長區看看。`)}</p>` : ''}
         <p>${Z(stars === 3 ? '全部答對，好厲害！' : stars >= 2 ? '很棒喔！再加油一點點！' : '沒關係，多練習就會越來越好！')}</p>
-        <p class="hint">${Z(left ? `這個範圍還有 ${left} 題沒寫過，「再練一回」會先出這些題。` : '這個範圍的題目都寫過了，再練會先出答錯的，再出比較久沒寫的。')}</p>
+        <p class="hint">${Z(left ? '這個範圍還有沒寫過的題目，「再練一回」會先出這些題。' : '這個範圍的題目都寫過了，再練會先出答錯的，再出比較久沒寫的。')}</p>
         ${wrongs.length ? `<div class="wrong-list"><b>${Z('要再練習的題目：')}</b>${wrongs.map(x => `<div class="wq">${rich((x.vq || x.q).q)}</div>`).join('')}</div>` : ''}
         <div class="row">
           <button class="btn primary big" id="again">${Z('再練一回')}</button>
           <a class="btn big" href="#/g/${s.gid}">${Z('回單元列表')}</a>
         </div>
       </div>`;
-    $('#again').onclick = () => viewPlay(s.gid, s.unitId, s.mode === 'wrong' ? 'new' : s.mode, s.sec);
+    $('#again').onclick = () => viewPlay(s.gid, s.unitId, s.mode === 'wrong' ? 'new' : s.mode, s.sec, true);
     R.beep(stars >= 2);
   }
 
@@ -327,7 +452,7 @@
         </div>
       </div>
       <div class="card exam-review"><b>${Z('看看每一題')}</b>${rows}</div>`;
-    $('#again').onclick = () => viewPlay(s.gid, s.unitId, 'exam');
+    $('#again').onclick = () => viewPlay(s.gid, s.unitId, 'exam', undefined, true);
     R.beep(score >= 70);
   }
 
@@ -942,9 +1067,14 @@
     const unitOf = a => (allQ[a.qid] && allQ[a.qid].g.id === a.grade) ? allQ[a.qid].u.id : a.unit;
     atts.forEach(a => { if (a.pending) return; const k = a.grade + '/' + unitOf(a); stat[k] = stat[k] || { n: 0, ok: 0 }; stat[k].n++; if (a.correct) stat[k].ok++; });
     let table = '';
+    const LQ = Store.latestByQ();
     for (const g of allGrades().filter(g => g.ready)) {
       const bk = banks[g.id]; if (!bk) continue;
-      table += bk.units.filter(u => !u.hidden || stat[g.id + '/' + u.id]).map(u => { const s = stat[g.id + '/' + u.id] || { n: 0, ok: 0 }; return `<tr><td>${subjOf(g.id) === 'chinese' ? '國語' : '數學'}${g.name}</td><td>${esc(u.title)}</td><td>${s.n}</td><td>${s.n ? Math.round(s.ok / s.n * 100) + '%' : '-'}</td><td>${s.n ? `<button class="btn mini del" data-unit="${g.id}/${u.id}">清除</button>` : ''}</td></tr>`; }).join('');
+      const RS = roundStats(g.id, bk);
+      table += bk.units.filter(u => !u.hidden || stat[g.id + '/' + u.id]).map(u => {
+        const s = stat[g.id + '/' + u.id] || { n: 0, ok: 0 }, seen = u.questions.filter(q => LQ[q.id]).length, r = RS[u.id];
+        return `<tr><td>${subjOf(g.id) === 'chinese' ? '國語' : '數學'}${g.name}</td><td>${esc(u.title)}</td><td>${seen}/${u.questions.length}</td><td>${r ? r.count : 0}</td><td>${s.n}</td><td>${s.n ? Math.round(s.ok / s.n * 100) + '%' : '-'}</td><td>${s.n ? `<button class="btn mini del" data-unit="${g.id}/${u.id}">清除</button>` : ''}</td></tr>`;
+      }).join('');
     }
     const shown = atts.filter(a => parentFilter === 'all' || (parentFilter === 'wrong' && !a.correct) || (parentFilter === 'pending' && a.pending)).slice(0, 150);
     const fmt = ts => { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -956,8 +1086,11 @@
         <button class="btn" id="resync">🔄 重新同步</button></p>`}
         <p><button class="btn mini" id="parentHelp">📖 家長區怎麼用？紀錄存在哪？</button></p>
         <p class="zyset">題目注音：${[['auto', '自動（一、二年級有）'], ['on', '一律顯示'], ['off', '一律不顯示']].map(([k, t]) => `<button class="btn mini ${zyMode() === k ? 'primary' : ''}" data-zy="${k}">${t}</button>`).join(' ')}</p>
+        <p class="zyset">每回題數：${ROUNDS.map(k => `<button class="btn mini ${roundN() === k ? 'primary' : ''}" data-round="${k}">${k} 題</button>`).join(' ')}
+          <br><small>單元練習、小複習、綜合測驗、錯題重練照這個題數；期中／期末模擬考和總複習題數固定，像真的考卷。這個設定${Store.localOnly ? '存在這台裝置' : '存在 NAS，所有裝置共用'}。</small></p>
         <p>共作答 ${atts.length} 次。手寫算式、畫圖、國語手寫字需要家長確認的有 <b>${pendingN}</b> 題（確認前不算進正確率）。</p>
-        <table class="stat"><tr><th>冊</th><th>單元</th><th>作答次數</th><th>正確率</th><th></th></tr>${table}</table>
+        <table class="stat"><tr><th>冊</th><th>單元</th><th>寫過的題目／題庫題數</th><th>練完幾回</th><th>作答次數</th><th>正確率</th><th></th></tr>${table}</table>
+        <p><small>題庫題數不含每題換數字的變化（每題約 16～20 組數字或句子）；學習加油讚只算它自己的題目。孩子的單元頁只看到星星和「練過幾次」，看不到這些數字。</small></p>
         <p><button class="btn danger del" data-all="1">🗑 清除全部作答紀錄</button></p>
       </div>
       <div class="filters">
@@ -992,6 +1125,7 @@
       }).join('') || '<p class="msg">還沒有紀錄</p>'}</div>`;
     $('#parentHelp').onclick = () => Help.open('parent');
     $$('[data-zy]').forEach(b => b.onclick = () => { try { localStorage.setItem(ZY_KEY, b.dataset.zy); } catch (e) { } toast('已設定，這台裝置之後都會照這個設定'); viewParent(); });
+    $$('[data-round]').forEach(b => b.onclick = async () => { const ok = await Store.setSetting('round', +b.dataset.round); toast(ok ? `每回 ${b.dataset.round} 題` : `每回 ${b.dataset.round} 題（還沒連上 NAS，連上後會同步）`); viewParent(); });
     if ($('#resync')) $('#resync').onclick = async () => { await Store.sync(); viewParent(); };
     $$('.filters .btn').forEach(b => b.onclick = () => { parentFilter = b.dataset.f; viewParent(); });
     $$('.rbtns .btn[data-aid]').forEach(b => b.onclick = async () => { await Store.review(b.dataset.aid, b.dataset.c === '1'); viewParent(); });

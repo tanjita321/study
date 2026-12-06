@@ -401,3 +401,24 @@ canvas.hand.active { border-color: var(--pri); box-shadow: 0 0 0 3px #ffe2b8; }
 .dp-m { background: #d93025; color: #fff; font-size: 20px; padding: 2px 0; }
 .dp-d { font-size: 56px; font-weight: 800; line-height: 1.2; }
 .dp-w { font-size: 18px; padding-bottom: 6px; }
+
+/* v1.18 單元頁分區、練習次數與星星、寫到一半 */
+.sect { font-size: 22px; margin: 26px 0 10px; padding-left: 10px; border-left: 6px solid var(--pri); }
+.resume-bar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin: 0 0 8px; background: #fff1dc; border: 2px solid #ffb84d; border-radius: var(--radius); font-size: 19px; }
+.resume-bar > span:first-child { font-size: 26px; }
+.resume-bar > span:nth-child(2) { flex: 1; }
+.resume-bar .go { flex: none; font-weight: 700; background: var(--pri); color: #fff; padding: 6px 14px; border-radius: 99px; }
+.ustat { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
+.ustat small { font-size: 15px; color: var(--muted); }
+.ustat .bad { color: var(--no); }
+.tag.paused { margin: 0; background: #ffe2b8; color: #9a4d00; border: 1.5px solid #ffb84d; font-weight: 700; font-size: 15px; padding: 2px 10px; }
+.done { display: inline-flex; align-items: center; gap: 8px; color: #3c6e4f; font-weight: 700; font-size: 16px; }
+.ustars { letter-spacing: 1px; font-size: 18px; color: #e0a800; }
+.unit.review .unum { font-size: 24px; }
+.unit.review.big { border-width: 3px; }
+.unit.exam { background: #eef3fb; border-color: #9fc0e8; }
+.unit.exam .unum { background: #3d6fb6; font-size: 24px; }
+.unit.exam .btn.primary { background: #3d6fb6; border-color: #3d6fb6; }
+.card.resume .dots.big { justify-content: center; margin: 10px 0 18px; }
+.card.resume .dots.big i { width: 20px; height: 20px; }
+.hp-tagp { font-size: 12px; background: #ffe2b8; color: #9a4d00; border: 1px solid #ffb84d; border-radius: 99px; padding: 1px 8px; font-weight: 700; }
