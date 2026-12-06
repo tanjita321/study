@@ -422,3 +422,23 @@ canvas.hand.active { border-color: var(--pri); box-shadow: 0 0 0 3px #ffe2b8; }
 .card.resume .dots.big { justify-content: center; margin: 10px 0 18px; }
 .card.resume .dots.big i { width: 20px; height: 20px; }
 .hp-tagp { font-size: 12px; background: #ffe2b8; color: #9a4d00; border: 1px solid #ffb84d; border-radius: 99px; padding: 1px 8px; font-weight: 700; }
+
+/* v1.20 家長區：科目／冊篩選、依冊分組 */
+.pfilter { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 10px; padding: 10px; background: #fff8ec; border-radius: 12px; }
+.pfilter > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.gstat { border: 2px solid var(--line); border-radius: 14px; margin: 10px 0; padding: 0 10px 6px; background: #fff; }
+.gstat summary { cursor: pointer; padding: 10px 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; list-style: none; }
+.gstat summary::-webkit-details-marker { display: none; }
+.gstat summary::before { content: '▾'; color: var(--muted); }
+.gstat:not([open]) summary::before { content: '▸'; }
+.gstat summary b { font-size: 19px; }
+.gstat summary span { font-size: 15px; color: var(--muted); }
+table.stat td:not(:first-child), table.stat th:not(:first-child) { white-space: nowrap; text-align: center; }
+table.stat tr.none td { color: #aaa; }
+table.stat .btn.mini { min-height: 30px; padding: 2px 8px; }
+.exline { font-size: 14px; color: var(--muted); margin: 6px 0 0; }
+@media (max-width: 600px) {
+  table.stat { font-size: 14px; }
+  table.stat th, table.stat td { padding: 4px 3px; }
+  table.stat th { font-size: 12px; }
+}

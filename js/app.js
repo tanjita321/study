@@ -1037,6 +1037,7 @@
 
   /* ---------------- 家長區 ---------------- */
   let parentFilter = 'all';
+  let pSubj = null, pGrade = 'all';   // 家長區篩選：科目、冊（預設跟首頁選的科目）
   let parentOK = false; // 只在這次停留家長區時有效，離開就要重新答題
   async function viewParent() {
     if (!parentOK) {
@@ -1066,17 +1067,35 @@
     // 單元改名或搬家（例如對齊課本）以後，舊紀錄照題號算到題目現在所在的單元
     const unitOf = a => (allQ[a.qid] && allQ[a.qid].g.id === a.grade) ? allQ[a.qid].u.id : a.unit;
     atts.forEach(a => { if (a.pending) return; const k = a.grade + '/' + unitOf(a); stat[k] = stat[k] || { n: 0, ok: 0 }; stat[k].n++; if (a.correct) stat[k].ok++; });
+    if (!pSubj) pSubj = curSubj();
+    const gOK = g => (pSubj === 'all' || subjOf(g.id) === pSubj) && (pGrade === 'all' || g.id === pGrade);
+    const gName = g => (subjOf(g.id) === 'chinese' ? '國語' : '數學') + g.name;
+    const readyG = allGrades().filter(g => g.ready);
+    const subjGrades = readyG.filter(g => pSubj === 'all' || subjOf(g.id) === pSubj);
+    if (pGrade !== 'all' && !subjGrades.some(g => g.id === pGrade)) pGrade = 'all';
     let table = '';
     const LQ = Store.latestByQ();
-    for (const g of allGrades().filter(g => g.ready)) {
+    for (const g of readyG.filter(gOK)) {
       const bk = banks[g.id]; if (!bk) continue;
       const RS = roundStats(g.id, bk);
-      table += bk.units.filter(u => !u.hidden || stat[g.id + '/' + u.id]).map(u => {
+      let tSeen = 0, tAll = 0, tR = 0, tN = 0, tOk = 0;
+      const rows = bk.units.filter(u => !u.hidden || stat[g.id + '/' + u.id]).map(u => {
         const s = stat[g.id + '/' + u.id] || { n: 0, ok: 0 }, seen = u.questions.filter(q => LQ[q.id]).length, r = RS[u.id];
-        return `<tr><td>${subjOf(g.id) === 'chinese' ? '國語' : '數學'}${g.name}</td><td>${esc(u.title)}</td><td>${seen}/${u.questions.length}</td><td>${r ? r.count : 0}</td><td>${s.n}</td><td>${s.n ? Math.round(s.ok / s.n * 100) + '%' : '-'}</td><td>${s.n ? `<button class="btn mini del" data-unit="${g.id}/${u.id}">清除</button>` : ''}</td></tr>`;
+        tSeen += seen; tAll += u.questions.length; tR += r ? r.count : 0; tN += s.n; tOk += s.ok;
+        return `<tr class="${s.n ? '' : 'none'}"><td>${esc(u.title)}</td><td>${seen}/${u.questions.length}</td><td>${r ? r.count : 0}</td><td>${s.n}</td><td>${s.n ? Math.round(s.ok / s.n * 100) + '%' : '-'}</td><td>${s.n ? `<button class="btn mini del" data-unit="${g.id}/${u.id}" title="清除這個單元的紀錄">🗑</button>` : ''}</td></tr>`;
       }).join('');
+      const ex = (bk.exams || []).map(e => { const r = RS[e.id]; return r ? `${esc(e.title)} ${r.count} 次` : ''; }).filter(Boolean).join('、');
+      table += `<details class="gstat" open><summary><b>${gName(g)}</b><span>寫過 ${tSeen}/${tAll} 題・練完 ${tR} 回・作答 ${tN} 次${tN ? `・正確率 ${Math.round(tOk / tN * 100)}%` : ''}</span></summary>
+        <table class="stat"><tr><th>單元</th><th>寫過/題庫</th><th>練完</th><th>作答</th><th>正確率</th><th></th></tr>${rows}</table>
+        ${ex ? `<p class="exline">複習、模擬考：${ex}</p>` : ''}</details>`;
     }
-    const shown = atts.filter(a => parentFilter === 'all' || (parentFilter === 'wrong' && !a.correct) || (parentFilter === 'pending' && a.pending)).slice(0, 150);
+    const chip = (attr, v, t, on) => `<button class="btn mini ${on ? 'primary' : ''}" data-${attr}="${v}">${t}</button>`;
+    const pfilter = `<div class="pfilter">
+        <div>${chip('ps', 'all', '全部科目', pSubj === 'all')}${SUBJECTS.map(x => chip('ps', x.id, x.icon + ' ' + x.name, pSubj === x.id)).join('')}</div>
+        <div>${chip('pg', 'all', '全部冊', pGrade === 'all')}${subjGrades.map(g => chip('pg', g.id, pSubj === 'all' ? gName(g) : g.name, pGrade === g.id)).join('')}</div></div>`;
+    const inF = a => { const g = findGrade(a.grade); return !g || gOK(g); };
+    const fAtts = atts.filter(inF), fPend = fAtts.filter(a => a.pending).length;
+    const shown = fAtts.filter(a => parentFilter === 'all' || (parentFilter === 'wrong' && !a.correct) || (parentFilter === 'pending' && a.pending)).slice(0, 150);
     const fmt = ts => { const d = new Date(ts); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
     app.innerHTML = `
       <div class="crumb"><a href="#/">← 回首頁</a></div>
@@ -1089,14 +1108,15 @@
         <p class="zyset">每回題數：${ROUNDS.map(k => `<button class="btn mini ${roundN() === k ? 'primary' : ''}" data-round="${k}">${k} 題</button>`).join(' ')}
           <br><small>單元練習、小複習、綜合測驗、錯題重練照這個題數；期中／期末模擬考和總複習題數固定，像真的考卷。這個設定${Store.localOnly ? '存在這台裝置' : '存在 NAS，所有裝置共用'}。</small></p>
         <p>共作答 ${atts.length} 次。手寫算式、畫圖、國語手寫字需要家長確認的有 <b>${pendingN}</b> 題（確認前不算進正確率）。</p>
-        <table class="stat"><tr><th>冊</th><th>單元</th><th>寫過的題目／題庫題數</th><th>練完幾回</th><th>作答次數</th><th>正確率</th><th></th></tr>${table}</table>
-        <p><small>題庫題數不含每題換數字的變化（每題約 16～20 組數字或句子）；學習加油讚只算它自己的題目。孩子的單元頁只看到星星和「練過幾次」，看不到這些數字。</small></p>
+        ${pfilter}
+        ${table || '<p class="msg">這個範圍還沒有題庫</p>'}
+        <p><small>「寫過/題庫」是寫過幾題／題庫有幾題，「練完」是練完幾回，「作答」是作答次數。題庫題數不含每題換數字的變化（每題約 16～20 組數字或句子）；學習加油讚只算它自己的題目。孩子的單元頁只看到星星和「練過幾次」，看不到這些數字。</small></p>
         <p><button class="btn danger del" data-all="1">🗑 清除全部作答紀錄</button></p>
       </div>
       <div class="filters">
         <button class="btn ${parentFilter === 'all' ? 'primary' : ''}" data-f="all">全部</button>
         <button class="btn ${parentFilter === 'wrong' ? 'primary' : ''}" data-f="wrong">答錯的</button>
-        <button class="btn ${parentFilter === 'pending' ? 'primary' : ''}" data-f="pending">待確認（${pendingN}）</button>
+        <button class="btn ${parentFilter === 'pending' ? 'primary' : ''}" data-f="pending">待確認（${fPend}）</button>
       </div>
       <div class="records">${shown.map(a => {
         const info = allQ[a.qid];
@@ -1127,6 +1147,8 @@
     $$('[data-zy]').forEach(b => b.onclick = () => { try { localStorage.setItem(ZY_KEY, b.dataset.zy); } catch (e) { } toast('已設定，這台裝置之後都會照這個設定'); viewParent(); });
     $$('[data-round]').forEach(b => b.onclick = async () => { const ok = await Store.setSetting('round', +b.dataset.round); toast(ok ? `每回 ${b.dataset.round} 題` : `每回 ${b.dataset.round} 題（還沒連上 NAS，連上後會同步）`); viewParent(); });
     if ($('#resync')) $('#resync').onclick = async () => { await Store.sync(); viewParent(); };
+    $$('[data-ps]').forEach(b => b.onclick = () => { pSubj = b.dataset.ps; pGrade = 'all'; viewParent(); });
+    $$('[data-pg]').forEach(b => b.onclick = () => { pGrade = b.dataset.pg; viewParent(); });
     $$('.filters .btn').forEach(b => b.onclick = () => { parentFilter = b.dataset.f; viewParent(); });
     $$('.rbtns .btn[data-aid]').forEach(b => b.onclick = async () => { await Store.review(b.dataset.aid, b.dataset.c === '1'); viewParent(); });
     // 刪除：按第一次變成「確定刪除？」，3 秒內再按一次才真的刪
