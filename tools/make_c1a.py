@@ -479,7 +479,7 @@ def build(b):
     def lesson(L):
         cs = list(L['chars'])                  # 生字：考寫字
         al = cs + list(L.get('read', ''))      # 生字＋認讀字：考讀音
-        u = b.unit(L['uid'], L['title'], L['desc'] + '；每課都有：照樣寫短語、擴充句子、造句、閱讀理解、圈字', lim=30)
+        u = b.unit(L['uid'], L['title'], L['desc'], lim=30)
         u['mix'] = {'hand': 5, 'choice': 3, 'circle': 1, 'tf': 0.5, 'match': 0.5}  # v1.14 筆畫考得少，不固定出；v1.21 加圈圈看
         for c in b.sample(cs, 3): hz(u, c)                       # 01-03 看注音寫國字
         for c in b.sample(al, 2): hp(u, c)                       # 04-05 看國字寫注音（含認讀字）
