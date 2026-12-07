@@ -442,3 +442,14 @@ table.stat .btn.mini { min-height: 30px; padding: 2px 8px; }
   table.stat th, table.stat td { padding: 4px 3px; }
   table.stat th { font-size: 12px; }
 }
+
+/* 圈圈看（國語考卷：把對的字圈起來、圈出多餘的字） */
+.selg { white-space: nowrap; margin: 0 2px; }
+.selg .slash { color: var(--muted); margin: 0 2px; }
+.cpick { font: inherit; font-size: 1em; background: #fff; border: 3px solid transparent; border-radius: 50%; min-width: 1.9em; min-height: 1.9em; padding: 2px 4px; margin: 2px; color: var(--ink); cursor: pointer; vertical-align: middle; }
+.selg .cpick { border-color: #d6e2f5; font-weight: 700; }
+.cpick.tap { border-radius: 40%; padding: 0 2px; margin: 1px 0; min-width: 0; }
+.cpick.on { border-color: #d93025; background: #fff5f4; }
+.cpick.right { border-color: var(--ok); background: #e6f4ea; }
+.cpick.wrong { border-color: var(--no); background: #fce8e6; text-decoration: line-through; }
+.cpick:disabled { color: inherit; opacity: 1; cursor: default; }

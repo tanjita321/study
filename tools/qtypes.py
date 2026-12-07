@@ -294,6 +294,12 @@ def check_q(q, lim):
     elif t == 'hand':   # 國語手寫：{{hz:注音}} 寫國字、{{hp:字}} 寫注音、{{hw:n}} 一排 n 格
         n = len(re.findall(r'\{\{h[zpw]:[^}]+\}\}', s))
         assert n == len(q['a']) >= 1 and all(isinstance(x, str) and x for x in q['a']), (qid, s, q['a'])
+    elif t == 'circle':   # 國語圈圈看：{{sel:a/b}} 圈對的字、{{tap:句子}} 圈多餘的字
+        gs = re.findall(r'\{\{(sel|tap):([^}]+)\}\}', s)
+        assert len(gs) == len(q['a']) == len(q['at']) >= 1, (qid, s)
+        for (k, arg), i, c in zip(gs, q['a'], q['at']):
+            items = arg.split('/') if k == 'sel' else list(arg)
+            assert 0 <= i < len(items) and items[i] == c and (k == 'tap' or len(set(items)) == len(items)), (qid, s)
     elif t == 'ring':
         r = q['ring']; assert q['a'] == [r['n'] // 10, r['n'] % 10, r['n']] and r['n'] <= 50, qid
     else:

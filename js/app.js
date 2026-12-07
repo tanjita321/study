@@ -7,7 +7,7 @@
   // 每回題數：家長區設定（10/15/20，所有裝置共用），單元練習、小複習、綜合測驗照這個；模擬考、總複習題數固定
   const ROUNDS = [10, 15, 20];
   const roundN = () => { const v = +Store.setting('round', 10); return ROUNDS.includes(v) ? v : 10; };
-  const TYPE_NAME = { tf: '是非題', choice: '選擇題', fill: '填空題', match: '連連看', order: '排順序', write: '手寫算式', draw: '畫圖算算看', ring: '十個一圈', hand: '手寫題' };
+  const TYPE_NAME = { tf: '是非題', choice: '選擇題', fill: '填空題', match: '連連看', order: '排順序', write: '手寫算式', draw: '畫圖算算看', ring: '十個一圈', hand: '手寫題', circle: '圈圈看' };
   const banks = {};
   // 科目：數學 GRADES、國語 CGRADES（在 data/grades.js）
   const SUBJ_KEY = 'qm_subject';
@@ -225,6 +225,15 @@
         });
         return shuffle(all).slice(0, N);
       }
+      if (ex.bytn) {   // 單課小考：每一種題型（tn）輪流抽一題，再照題型在題庫裡出現的順序排，像真的考卷一大題一大題
+        const groups = new Map();
+        bank.units.forEach(u => { if (ex.units.includes(u.id)) u.questions.forEach(q => { const k = q.tn || q.type; if (!groups.has(k)) groups.set(k, []); groups.get(k).push({ q, u }); }); });
+        const keys = [...groups.keys()], must = ex.must || [];   // must：一定要出的題型（孩子比較弱的）排前面先抽
+        const gs = [...groups.values()].map(shuffle), got = [];
+        const order = shuffle(gs.map((_, k) => k)).sort((a, b) => (must.includes(keys[b]) ? 1 : 0) - (must.includes(keys[a]) ? 1 : 0));
+        for (let r = 0; got.length < ex.n && gs.some(g => r < g.length); r++) order.forEach(k => { if (got.length < ex.n && r < gs[k].length) got.push([k, gs[k][r]]); });
+        return got.sort((a, b) => a[0] - b[0]).map(x => x[1]);
+      }
       if (ex.spread) {   // 數學模擬考：各單元輪流排，題目多的單元不會佔掉整張考卷
         const qs = bank.units.filter(u => ex.units.includes(u.id)).map(u => shuffle(u.questions.map(q => ({ q, u }))));
         for (let i = 0; qs.some(x => i < x.length); i++) qs.forEach(x => { if (i < x.length) ep.push(x[i]); });
@@ -243,7 +252,7 @@
   }
   /* 題型比例：每個單元在題庫裡設定 mix（例如每 10 題 1 連連看、1 畫圖、2 是非…），
      照比例抽題；某一種題型不夠時，用其他題型補滿。cands 已照「沒寫過 → 答錯過 → 很久沒寫」排好。 */
-  const CAT = { match: 'match', draw: 'draw', ring: 'draw', tf: 'tf', choice: 'choice', order: 'choice', fill: 'fill', write: 'write', hand: 'hand' };
+  const CAT = { match: 'match', draw: 'draw', ring: 'draw', tf: 'tf', choice: 'choice', order: 'choice', fill: 'fill', write: 'write', hand: 'hand', circle: 'circle' };
   const MIX_DEFAULT = { match: 1, draw: 1, tf: 2, choice: 2, fill: 2, write: 2 };
   function byMix(cands, mix, n) {
     const total = Object.values(mix).reduce((a, b) => a + b, 0) || 1;
@@ -327,7 +336,7 @@
     let bank;
     try { bank = await loadBank(g); } catch (e) { return viewMsg(e.message); }
     for (const u of bank.units) for (const q of u.questions) if (q.id === qid) {
-      session = { gid, unitId: u.id, mode: 'new', list: [{ q, u }], i: 0, results: [], title: u.title };
+      session = { gid, unitId: u.id, mode: 'new', list: [{ q, u }], i: 0, results: [], answers: [], title: u.title };
       return showQuestion();
     }
     viewMsg('找不到這一題');
@@ -395,7 +404,7 @@
       ...(s.rid ? { rid: s.rid, rk: s.unitId, rm: s.mode, rn: s.list.length } : {}),
       correct: r.correct, given: r.given, ...(r.extra || {}),
       // 記下這次實際出的題目內容（數字每次不一樣），家長區才看得到當次的題目
-      ...(q.type === 'hand' ? { qtext: q.q, ans: q.a, vi: q.vi } : q.vi !== undefined ? {
+      ...(q.type === 'hand' ? { qtext: q.q, ans: q.a, vi: q.vi } : q.type === 'circle' ? { qtext: q.q, ans: q.at, vi: q.vi } : q.vi !== undefined ? {
         vi: q.vi, qtext: q.q,
         ...(q.type === 'choice' ? { opts: q.opts } : {}),
         ...(q.type === 'match' ? { left: q.left, right: q.right } : {}),
@@ -920,7 +929,36 @@
       destroy: () => { if (zoom) zoom.close(false); slots.forEach(s => s.hc.destroy()); },
     };
   }
-  const TYPES = { tf, choice, fill, match, order, write, draw, ring, hand };
+  /* 圈圈看（國語考卷）：{{sel:張/脹}} 在括號裡圈出對的字；{{tap:句子}} 圈出句子裡多餘的字。q.a 是每一組正確的位置，q.at 是正確的字 */
+  function circle(q, el, changed) {
+    const groups = [];
+    const html = rich(q.q, null, (kind, arg, i) => {
+      if (kind === 'sel') {
+        groups[i] = { kind, items: arg.split('/') };
+        return `<span class="selg" data-g="${i}">（${groups[i].items.map((o, j) => `<button class="cpick" data-g="${i}" data-j="${j}">${esc(o)}</button>`).join('<span class="slash">／</span>')}）</span>`;
+      }
+      if (kind === 'tap') {
+        const cs = Array.from(arg), cells = R.zyCells(arg);
+        groups[i] = { kind, items: cs };
+        return `<span class="tapg" data-g="${i}">${cs.map((c, j) => /[\u4e00-\u9fff]/.test(c) ? `<button class="cpick tap" data-g="${i}" data-j="${j}">${cells[j]}</button>` : cells[j]).join('')}</span>`;
+      }
+      return '';
+    });
+    const v = groups.map(() => null);
+    let locked = false;
+    const hasTap = groups.some(g => g.kind === 'tap');
+    el.innerHTML = `<div class="qtext ctext">${html}</div>
+      <p class="hint">${Z(hasTap ? '點一下多出來的字，把它圈起來。點錯了再點別的字。' : '點一下對的字，把它圈起來。')}</p>`;
+    const paint = () => $$('.cpick', el).forEach(b => b.classList.toggle('on', v[+b.dataset.g] === +b.dataset.j));
+    $$('.cpick', el).forEach(b => b.onclick = () => { if (locked) return; v[+b.dataset.g] = +b.dataset.j; paint(); changed(); });
+    const word = (g, j) => j === null || j === undefined ? '？' : groups[g].items[j];
+    return {
+      ready: () => v.every(x => x !== null),
+      grade: () => ({ correct: v.every((x, g) => x === q.a[g]), given: v.map((x, g) => word(g, x)).join('、'), answerHtml: q.a.map((x, g) => esc(word(g, x))).join('、') }),
+      lock: () => { locked = true; $$('.cpick', el).forEach(b => { const g = +b.dataset.g, j = +b.dataset.j; b.disabled = true; if (j === q.a[g]) b.classList.add('right'); else if (v[g] === j) b.classList.add('wrong'); }); },
+    };
+  }
+  const TYPES = { tf, choice, fill, match, order, write, draw, ring, hand, circle };
 
   /* ---------------- 手寫/按鍵輸入板 ---------------- */
   const pad = $('#pad');

@@ -251,7 +251,7 @@
     return { 'ˊ': 2, 'ˇ': 3, 'ˋ': 4 }[r.slice(-1)] || 1;
   }
   // 讀音：先查詞語（破音字、輕聲），再查單字；最後處理「一」「不」的變調
-  function zyReadings(cs) {
+  function zyReadings(cs, nextTone) {
     const D = zyDict(), P = (window.ZHUYIN && ZHUYIN.phrases) || {};
     const rd = new Array(cs.length), fixed = new Array(cs.length);
     for (let i = 0; i < cs.length;) {
@@ -270,7 +270,7 @@
     for (let i = 0; i < cs.length; i++) {
       if (fixed[i]) continue;   // 詞語裡有指定讀音的就不變調
       const next = cs[i + 1], prev = cs[i - 1];
-      const nt = next && isHan(next) ? toneOf(next, base[i + 1]) : 0;
+      const nt = next && isHan(next) ? toneOf(next, base[i + 1]) : (i === cs.length - 1 && nextTone) || 0;   // 最後一個字看後面格子（{{nz:個}} 等）的聲調
       if (cs[i] === '一') {
         // 單獨唸、在詞尾、序數、數字裡（第一、十一、4個一）唸本調 ㄧ；一年級照變調唸 ㄧˋ
         if (!nt || prev === '第' || prev === '十' || next === '十' || prev === '個') rd[i] = 'ㄧ';
@@ -282,12 +282,31 @@
     return rd;
   }
   // 把一段文字加上注音
-  function zyText(text) {
-    const cs = Array.from(String(text)), rd = zyReadings(cs);
+  function zyText(text, nextTone) {
+    const cs = Array.from(String(text)), rd = zyReadings(cs, nextTone);
     return cs.map((c, i) => zyCell(c, rd[i])).join('');
   }
+  // 每個字一格（圈圈看的「圈出多餘的字」要一個字一個字點）
+  function zyCells(text, nextTone) {
+    const cs = Array.from(String(text));
+    if (!zy.on) return cs.map(c => c === '\n' ? '<br>' : esc(c));
+    const rd = zyReadings(cs, nextTone);
+    return cs.map((c, i) => zyCell(c, rd[i]));
+  }
+  // 後面那一格的字（或注音）的聲調，給「一」「不」變調用
+  function toneAhead(p) {
+    const m = p && p.match(/^\{\{([a-z]+):(.*)\}\}$/);
+    if (!m) return 0;
+    if (m[1] === 'hz') { const r = m[2].trim(); return r[0] === '˙' ? 1 : ({ 'ˊ': 2, 'ˇ': 3, 'ˋ': 4 }[r.slice(-1)] || 1); }
+    if (['nz', 'hp', 'big', 'tap'].includes(m[1])) { const c = Array.from(m[2])[0]; return c && isHan(c) ? toneOf(c, zyDict()[c]) : 0; }
+    if (m[1] === 'sel') {   // 圈對的字：每個選項的聲調都一樣才用
+      const ts = [...new Set(m[2].split('/').map(o => { const c = Array.from(o)[0]; return c && isHan(c) ? toneOf(c, zyDict()[c]) : 0; }))];
+      return ts.length === 1 ? ts[0] : 0;
+    }
+    return 0;
+  }
   // 純文字轉 HTML：有開注音就加注音
-  const txt = p => zy.on ? zyText(p) : esc(p).replace(/\n/g, '<br>');
+  const txt = (p, nt) => zy.on ? zyText(p, nt) : esc(p).replace(/\n/g, '<br>');
 
   // 把題目裡的 {{...}} 轉成圖；blankFn 用來產生填空格
   // 只有注音（直排）：給「看注音寫國字」的格子、看圖選注音的選項用
@@ -309,10 +328,10 @@
   function rich(text, blankFn, handFn) {
     let bi = 0, hi = 0;
     const parts = String(text).split(/(\{\{[^}]*\}\}|\{\})/);
-    return parts.map(p => {
+    return parts.map((p, pi) => {
       if (p === '{}') return blankFn ? blankFn(bi++) : '（　）';
       const m = p.match(/^\{\{([a-z]+):?(.*)\}\}$/);
-      if (!m) return txt(p);
+      if (!m) return txt(p, toneAhead(parts[pi + 1]));
       const [, kind, arg] = m, a = arg.split(':');
       switch (kind) {
         case 'pics': return pics(a[0], a[1]);
@@ -343,6 +362,9 @@
         case 'hgrid': return hgridHTML(a[0], a[1], a[2]);
         case 'shelf': return shelfHTML(arg);
         case 'hz': case 'hp': case 'hw': return handFn ? handFn(kind, arg, hi++) : handStatic(kind, arg);
+        // 圈圈看：{{sel:張/脹}} 圈出對的字、{{tap:句子}} 圈出句子裡多餘的字
+        case 'sel': return handFn ? handFn(kind, arg, hi++) : `<span class="selg">（${arg.split('/').map(esc).join('／')}）</span>`;
+        case 'tap': return handFn ? handFn(kind, arg, hi++) : `<span class="tapg">${zyCells(arg).join('')}</span>`;
         case 'nz': return `<span class="nz">${esc(arg)}</span>`;
         case 'zy': return zyWord(arg);
         case 'big': return `<span class="bigword">${txt(arg)}</span>`;
@@ -495,5 +517,5 @@
     destroy() { this.ro.disconnect(); }
   }
 
-  window.R = { esc, rich, zy, zyText, zyOnly, plain, speak, beep, clockSVG, shapeSVG, solidSVG, coinsSVG, HandCanvas };
+  window.R = { esc, rich, zy, zyText, zyCells, zyOnly, plain, speak, beep, clockSVG, shapeSVG, solidSVG, coinsSVG, HandCanvas };
 })();

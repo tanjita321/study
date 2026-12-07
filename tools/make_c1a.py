@@ -9,6 +9,8 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qtypes as QT
+import re
+from c1a_more import EXPAND, EXPAND2, PHR_C, FAMILY, PAT, PICFREE, POLY, YI, BU, LX, READ2
 
 # ---------------------------------------------------------------- 注音工具
 SHENG = 'ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙ'
@@ -478,7 +480,7 @@ def build(b):
         cs = list(L['chars'])                  # 生字：考寫字
         al = cs + list(L.get('read', ''))      # 生字＋認讀字：考讀音
         u = b.unit(L['uid'], L['title'], L['desc'], lim=30)
-        u['mix'] = {'hand': 5, 'choice': 3, 'tf': 1, 'match': 1}  # v1.14 筆畫考得少，不固定出
+        u['mix'] = {'hand': 5, 'choice': 3, 'circle': 1, 'tf': 0.5, 'match': 0.5}  # v1.14 筆畫考得少，不固定出；v1.21 加圈圈看
         for c in b.sample(cs, 3): hz(u, c)                       # 01-03 看注音寫國字
         for c in b.sample(al, 2): hp(u, c)                       # 04-05 看國字寫注音（含認讀字）
         words(u, cs)                                             # 06 造詞
@@ -520,7 +522,144 @@ def build(b):
         t, a, w = pick([z for z in L['cloze'] if any(v not in RARE for v in z[2])])   # 26 改錯字
         bad = pick([v for v in w if v not in RARE])
         b.add(u, type='hand', tn='改錯字', q=f'句子裡有一個錯字，把錯字和正確的字寫在格子裡：\n{t.replace("（　）", bad)}\n錯字：{{{{hw:1}}}}　改成：{{{{hw:1}}}}', a=[bad, a])
+        more(u, L['uid'], cs, al)
         return u
+
+    # ---- v1.21（2026-12-07）照南一第一、二課小考補的題型；孩子失分的照樣寫短語、擴充句子、造句、理解題排前面 ----
+    def sel_text(t):
+        """'我做了一{張|脹}卡片。' → ('我做了一{{sel:脹/張}}卡片。', [1], ['張'])"""
+        a, at = [], []
+        def f(m):
+            xs = m.group(1).split('|'); ys = sh(xs)
+            a.append(ys.index(xs[0])); at.append(xs[0])
+            return '{{sel:' + '/'.join(ys) + '}}'
+        return re.sub(r'\{([^{}]+)\}', f, t), a, at
+
+    def tap_text(t):
+        k = t.index('^'); x = t[k + 1]; plain_ = t.replace('^', '')
+        assert plain_.count(x) == 1, t
+        return '{{tap:' + plain_ + '}}', [k], [x]
+
+    def multi_text(t):
+        """[字] 看注音寫國字、<字> 看國字寫注音；[字:讀音] 指定讀音"""
+        ans = []
+        def f(m):
+            k, c = m.group(1), m.group(2); r = m.group(3) or CH[c][0]
+            ans.append(c if k == '[' else r)
+            return '{{hz:' + r + '}}' if k == '[' else '{{hp:' + c + '}}'
+        q = re.sub(r'([\[<])([^\]>:])(?::([^\]>]+))?[\]>]', f, t)
+        return q, ans
+
+    def fmt_tpl(tpl, ref):
+        it = iter(ref)
+        return re.sub(r'\{\{hw:\d+\}\}', lambda m: next(it), tpl).replace('（', '').replace('）', '')
+
+    def phrase_nz(ph, c, show_zy=False):
+        return '「' + ph.replace('[' + c + ']', '{{nz:' + c + '}}') + '」'
+
+    def more(u, uid, cs, al):
+        X = LX[uid]
+        # 27 擴充句子（手寫）
+        if coin():
+            ex = pick(EXPAND); w, aab, seg = pick([e for e in EXPAND if e is not ex])
+            b.add(u, type='hand', tn='擴充句子', q=f'把詞語擴充成句子，把句子拉長：\n例：{ex[0]} → {ex[1]} → {"".join(ex[2])}。\n{w} → {{{{hw:3}}}} → {{{{hw:12}}}}', a=[aab, ''.join(seg) + '。'])
+        else:
+            ex = pick(EXPAND2); sh_, seg = pick([e for e in EXPAND2 if e is not ex])
+            b.add(u, type='hand', tn='擴充句子', q=f'把句子拉長，加上「誰、在哪裡、怎麼樣」：\n例：{ex[0]} → {"".join(ex[1])}。\n{sh_} → {{{{hw:12}}}}', a=[''.join(seg) + '。'])
+        # 28 擴充句子（選擇）
+        if coin():
+            w, aab, seg = pick(EXPAND); good = ''.join(seg) + '。'
+            q = f'把「{w}」擴充成句子，哪一句最完整、最通順？'
+            bad = [aab + '。', ''.join(seg[-1:] + seg[:-1]) + '。']
+        else:
+            sh_, seg = pick(EXPAND2); good = ''.join(seg) + '。'
+            q = f'把「{sh_}」拉長，哪一句最完整、最通順？'
+            bad = [seg[0] + seg[-1] + '。' if len(seg) > 2 else sh_, ''.join(seg[-1:] + seg[:-1]) + '。']
+        b.choice(u, q, good, bad, tn='擴充句子', col=True)
+        # 29 照樣寫短語（手寫，新樣式）
+        name, ex, tpl, refs = pick(PHR_C)
+        b.add(u, type='hand', tn='照樣寫短語', q=f'照樣寫短語：\n例：{ex}\n{tpl}', a=list(pick(refs)))
+        # 30 照樣寫短語（選擇）：哪一個和例子的樣子一樣？
+        pools = [p for p in PHR_A + PHR_B + PHR_C if '{{hw' in p[2]]
+        name, ex, tpl, refs = pick(pools)
+        fam = FAMILY.get(name, name)
+        others = [p for p in pools if FAMILY.get(p[0], p[0]) != fam]
+        good = fmt_tpl(tpl, pick(refs))
+        bad = []
+        for p in b.sample(others, len(others)):
+            x = fmt_tpl(p[2], pick(p[3]))
+            if x != good and x not in bad: bad.append(x)
+            if len(bad) == 2: break
+        b.choice(u, f'照樣寫短語：哪一個寫得和例子一樣？\n例：{ex.replace("（", "").replace("）", "")}', good, bad, tn='照樣寫短語')
+        # 31 照樣造句（句型）
+        name, ex, tpl, ref = pick(PAT)
+        b.add(u, type='hand', tn='照樣造句', q=f'照樣造句（{name}）：\n例：{ex}\n{tpl}', a=list(ref))
+        # 32 用語詞造句
+        w, ref = pick(X['words'])
+        b.add(u, type='hand', tn='造句', q=f'用「{w}」造一個句子：\n{{{{hw:10}}}}', a=[ref])
+        # 33 看圖造句
+        if coin():
+            e1, e2, tpl, ref = pick(X['picsent'])
+            pic = '{{items:' + e1 + '}}' + ('　　{{items:' + e2 + '}}' if e2 else '')
+            b.add(u, type='hand', tn='看圖造句', q=f'看圖，把句子寫完整：\n{pic}\n{tpl}', a=list(ref))
+        else:
+            e, ref = pick(PICFREE)
+            b.add(u, type='hand', tn='看圖造句', q=f'看圖，寫一句完整的話（誰、在哪裡、做什麼）：\n{{{{items:{e}}}}}\n{{{{hw:12}}}}', a=[ref])
+        # 34-35 短文理解
+        text, qs = X['passage']
+        for qq in b.sample(qs, 2):
+            q, a_, w1, w2 = qq
+            b.choice(u, f'讀一讀，再回答問題：\n{{{{passage:{text}}}}}{q}', a_, [w1, w2], tn='閱讀理解')
+        # 36 句子的意思
+        q, a_, w1, w2 = pick(X['mean'])
+        b.choice(u, q, a_, [w1, w2], tn='句子的意思', col=True)
+        # 37 圈出多餘的字
+        q, a_, at = tap_text(pick(X['extra']))
+        b.add(u, type='circle', tn='圈出多餘的字', q='句子裡多了一個字，把它圈出來：\n' + q, a=a_, at=at)
+        # 38 把對的字圈起來（兩句）
+        t1, t2 = b.sample(X['homo'], 2)
+        q1, a1, at1 = sel_text(t1); q2, a2, at2 = sel_text(t2)
+        b.add(u, type='circle', tn='圈出正確的字', q=f'把對的字圈起來：\n① {q1}\n② {q2}', a=a1 + a2, at=at1 + at2)
+        # 39 看圖圈答案
+        e, t = pick(X['picsel'])
+        q, a_, at = sel_text(t)
+        b.add(u, type='circle', tn='看圖圈答案', q=f'先看圖，再圈出正確的答案：\n{{{{items:{e}}}}}\n{q}', a=a_, at=at)
+        # 40 改錯字（同音字、形近字）
+        t = pick([h for h in X['homo'] if h.split('|')[1][0] not in RARE])
+        right = re.search(r'\{([^|]+)\|', t).group(1); wrong = re.search(r'\|([^}|]+)', t).group(1)
+        b.add(u, type='hand', tn='改錯字', q=f'句子裡有一個錯字，把錯字和正確的字寫在格子裡：\n{re.sub(r"[{][^}]+[}]", wrong, t)}\n錯字：{{{{hw:1}}}}　改成：{{{{hw:1}}}}', a=[wrong, right])
+        # 41 一句挖好幾格：寫國字或注音
+        q, ans = multi_text(pick(X['multi']))
+        b.add(u, type='hand', tn='寫國字或注音', q='寫國字或注音（有注音的寫國字，有國字的寫注音）：\n' + q, a=ans)
+        # 42 寫注音並造詞
+        x, y = b.sample(cs, 2)
+        b.add(u, type='hand', tn='寫注音並造詞', q=f'寫出注音，再造一個詞：\n{{{{hp:{x}}}}}——{{{{hw:2}}}}\n{{{{hp:{y}}}}}——{{{{hw:2}}}}', a=[CH[x][0], CH[x][3], CH[y][0], CH[y][3]])
+        # 43 寫筆畫數並造詞
+        x, y = b.sample([c for c in cs if CH[c][1]], 2)
+        b.add(u, type='hand', tn='寫筆畫數並造詞', q=f'寫出筆畫數，再造一個詞：\n{{{{big:{x}}}}}：{{{{hw:1}}}}畫——{{{{hw:2}}}}\n{{{{big:{y}}}}}：{{{{hw:1}}}}畫——{{{{hw:2}}}}', a=[str(CH[x][1]), CH[x][3], str(CH[y][1]), CH[y][3]])
+        # 44 填量詞
+        (l1, t1), (l2, t2) = [(lg, pick(th)) for lg, th in b.sample(LIANG, 2)]
+        b.add(u, type='hand', tn='填量詞', q=f'填上適當的量詞：\n{{{{nz:一}}}}{{{{hw:1}}}}{t1}　　{{{{nz:一}}}}{{{{hw:1}}}}{t2}', a=[l1, l2])
+        # 45 輕聲、多音字：同一個字兩種唸法
+        c = pick(X['poly'])
+        rs = {}
+        for ph, r in POLY[c]: rs.setdefault(r, []).append(ph)
+        r1, r2 = b.sample(list(rs), 2)
+        p1, p2 = pick(rs[r1]), pick(rs[r2])
+        b.add(u, type='hand', tn='寫出正確的注音', q=f'寫出正確的注音：\n①「{p1.replace("[" + c + "]", "{{hp:" + c + "}}")}」　　②「{p2.replace("[" + c + "]", "{{hp:" + c + "}}")}」', a=[r1, r2])
+        # 46 輕聲、變調、多音字（選擇）
+        if coin():
+            c = pick(X['poly']); ph, r = pick(POLY[c])
+            others = list(dict.fromkeys(x for _, x in POLY[c] if x != r))
+            n_, body, t_ = split_zy(r)
+            tones = [body + tt for tt in TONES] + ['˙' + body]
+            wr = others[:2] if len(others) >= 2 else others + [pick([x for x in tones if x != r and x not in others])]
+            b.choice(u, f'{phrase_nz(ph, c)}的「{{{{nz:{c}}}}}」要怎麼唸？', Zy(r), [Zy(x) for x in wr], tn='輕聲和多音字')
+        else:
+            pool = YI + (BU if '不' in cs else [])
+            ph, r = pick(pool); c = '一' if '[一]' in ph else '不'
+            opts = ['ㄧ', 'ㄧˊ', 'ㄧˋ'] if c == '一' else ['ㄅㄨˋ', 'ㄅㄨˊ']
+            b.choice(u, f'{phrase_nz(ph, c)}的「{{{{nz:{c}}}}}」要怎麼唸？', Zy(r), [Zy(x) for x in opts if x != r], tn='一和不的變調')
 
     def special(u, uid, cs):
         if uid == 'u4':   # 方位
@@ -632,11 +771,55 @@ def build(b):
         text, qs = pick(READ)
         q, a, w1, w2 = pick(qs)
         b.choice(u, f'讀一讀，再回答問題：\n{{{{passage:{text}}}}}{q}', a, [w1, w2], tn='閱讀測驗')
+    # v1.21 加題：推論、為什麼（孩子理解題比較弱）
+    for _ in range(6):
+        text, qs = pick(READ2 + READ)
+        q, a, w1, w2 = pick(qs)
+        b.choice(u, f'讀一讀，再回答問題：\n{{{{passage:{text}}}}}{q}', a, [w1, w2], tn='閱讀測驗')
+
+    # ======================== v1.21 句子練習（照樣寫短語、擴充句子、造句） ========================
+    u = b.unit('u14', '句子練習', '照樣寫短語、擴充句子、照樣造句、看圖造句', lim=30)
+    u['mix'] = {'hand': 6, 'choice': 4}
+    for pool in (PHR_A, PHR_B, PHR_C):
+        name, ex, tpl, refs = pick(pool)
+        b.add(u, type='hand', tn='照樣寫短語', q=f'照樣寫短語：\n例：{ex}\n{tpl}', a=list(pick(refs)))
+    for _ in range(3):
+        ex = pick(EXPAND); w, aab, seg = pick([e for e in EXPAND if e is not ex])
+        b.add(u, type='hand', tn='擴充句子', q=f'把詞語擴充成句子，把句子拉長：\n例：{ex[0]} → {ex[1]} → {"".join(ex[2])}。\n{w} → {{{{hw:3}}}} → {{{{hw:12}}}}', a=[aab, ''.join(seg) + '。'])
+    for _ in range(2):
+        ex = pick(EXPAND2); sh_, seg = pick([e for e in EXPAND2 if e is not ex])
+        b.add(u, type='hand', tn='擴充句子', q=f'把句子拉長，加上「誰、在哪裡、怎麼樣」：\n例：{ex[0]} → {"".join(ex[1])}。\n{sh_} → {{{{hw:12}}}}', a=[''.join(seg) + '。'])
+    for _ in range(3):
+        name, ex, tpl, ref = pick(PAT)
+        b.add(u, type='hand', tn='照樣造句', q=f'照樣造句（{name}）：\n例：{ex}\n{tpl}', a=list(ref))
+    for _ in range(2):
+        e, ref = pick(PICFREE)
+        b.add(u, type='hand', tn='看圖造句', q=f'看圖，寫一句完整的話（誰、在哪裡、做什麼）：\n{{{{items:{e}}}}}\n{{{{hw:12}}}}', a=[ref])
+    for _ in range(3):
+        w, aab, seg = pick(EXPAND); good = ''.join(seg) + '。'
+        b.choice(u, f'把「{w}」擴充成句子，哪一句最完整、最通順？', good, [aab + '。', ''.join(seg[-1:] + seg[:-1]) + '。'], tn='擴充句子', col=True)
+    for _ in range(2):
+        sh_, seg = pick(EXPAND2); good = ''.join(seg) + '。'
+        b.choice(u, f'把「{sh_}」拉長，哪一句最完整、最通順？', good, [seg[0] + seg[-1] + '。', ''.join(seg[-1:] + seg[:-1]) + '。'], tn='擴充句子', col=True)
+    for _ in range(3):
+        pools = PHR_A + PHR_B + PHR_C
+        name, ex, tpl, refs = pick(pools)
+        fam = FAMILY.get(name, name)
+        others = [p for p in pools if FAMILY.get(p[0], p[0]) != fam]
+        good = fmt_tpl(tpl, pick(refs)); bad = []
+        for p in b.sample(others, len(others)):
+            x = fmt_tpl(p[2], pick(p[3]))
+            if x != good and x not in bad: bad.append(x)
+            if len(bad) == 2: break
+        b.choice(u, f'照樣寫短語：哪一個寫得和例子一樣？\n例：{ex.replace("（", "").replace("）", "")}', good, bad, tn='照樣寫短語')
+    for _ in range(2):
+        o = pick([['溫暖的太陽', '向我', '招招手'], ['樹上的小鳥', '快樂的', '唱歌'], ['老師', '笑著', '對我點點頭']])
+        b.order(u, '把詞語排成通順的句子：', list(enumerate(o)))
 
 
 units = QT.build_bank('c1a', build, seed=20261205)
 # 單元照南一的課次排
-ORDER = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8', 'u9', 'u10', 'u11', 'u12', 'u13']
+ORDER = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8', 'u9', 'u10', 'u11', 'u12', 'u13', 'u14']
 units.sort(key=lambda u: ORDER.index(u['id']))
 out = os.path.join(os.path.dirname(__file__), '..', 'data', 'c1a.js')
 QT.write_bank(out, 'c1a', '國語一年級上學期', units,
@@ -644,14 +827,20 @@ QT.write_bank(out, 'c1a', '國語一年級上學期', units,
               '   範圍對齊南一版一上課次，句子與短文自編。題型 hand 是手寫（{{hz:注音}} 寫國字、{{hp:字}} 寫注音、{{hw:n}} n 格），由家長判。 */\n')
 # 期中、期末模擬考：從範圍內的單元照比例抽題（js/app.js 的 exam 模式），不即時對答案，最後一起看分數
 # v1.18 小複習（small: True）：照南一的分段（首冊、第一單元＋語文天地一、第二單元＋語文天地二），題數跟家長設定
+MUST = ['擴充句子', '照樣寫短語', '照樣造句', '造句', '看圖造句', '閱讀理解', '句子的意思', '圈出多餘的字', '圈出正確的字', '寫國字或注音']
 EXAMS = [
     {'id': 'r1', 'title': '小複習：首冊注音', 'desc': '認識注音符號、聲調和拼音', 'review': True, 'small': True, 'n': 10, 'units': ['u1', 'u2']},
     {'id': 'r2', 'title': '小複習：第一～三課', 'desc': '數字遊戲、魔法文字、小船、印手印、吹泡泡、語文天地一', 'review': True, 'small': True, 'n': 10, 'units': ['u3', 'u4', 'u5', 'u6', 'u7']},
-    {'id': 'r3', 'title': '小複習：第四～七課', 'desc': '你好、外星人、小金魚、紅紅的春、語文天地二', 'review': True, 'small': True, 'n': 10, 'units': ['u8', 'u9', 'u10', 'u11', 'u12']},
+    {'id': 'r3', 'title': '小複習：第四～七課', 'desc': '你好、外星人、小金魚、紅紅的春、語文天地二', 'review': True, 'small': True, 'n': 10, 'units': ['u8', 'u9', 'u10', 'u11', 'u12', 'u14']},
     {'id': 'mid', 'title': '期中模擬考', 'desc': '首冊注音符號（第1～9課、統整活動）', 'units': ['u1', 'u2'], 'n': 20,
      'mix': {'choice': 9, 'hand': 5, 'tf': 3, 'match': 3}},
-    {'id': 'final', 'title': '期末模擬考', 'desc': '數字遊戲、魔法文字、第一～七課、語文天地一二、閱讀', 'units': ['u3', 'u4', 'u5', 'u6', 'u7', 'u8', 'u9', 'u10', 'u11', 'u12', 'u13'], 'n': 25,
-     'mix': {'choice': 10, 'hand': 8, 'tf': 3, 'match': 2}},
+    {'id': 'final', 'title': '期末模擬考', 'desc': '數字遊戲、魔法文字、第一～七課、語文天地一二、閱讀、句子練習', 'units': ['u3', 'u4', 'u5', 'u6', 'u7', 'u8', 'u9', 'u10', 'u11', 'u12', 'u13', 'u14'], 'n': 25,
+     'mix': {'choice': 9, 'hand': 9, 'circle': 3, 'tf': 2, 'match': 2}},
+    # v1.21 單課小考（照南一第一、二課小考的樣子）：每種題型輪流抽一題，照題型排好，寫完才看分數
+    {'id': 'q1', 'title': '第一、二課小考', 'desc': '小船、印手印', 'units': ['u4', 'u5'], 'n': 20, 'bytn': True, 'must': MUST},
+    {'id': 'q2', 'title': '第三課小考', 'desc': '吹泡泡、語文天地一', 'units': ['u6', 'u7'], 'n': 20, 'bytn': True, 'must': MUST},
+    {'id': 'q3', 'title': '第四、五課小考', 'desc': '你好、外星人', 'units': ['u8', 'u9'], 'n': 20, 'bytn': True, 'must': MUST},
+    {'id': 'q4', 'title': '第六、七課小考', 'desc': '小金魚、紅紅的春、語文天地二', 'units': ['u10', 'u11', 'u12'], 'n': 20, 'bytn': True, 'must': MUST},
     # v1.16 一上總複習：13 個單元每個抽 2 題（照單元題型比例），一般練習模式，每題即時對答案
     {'id': 'review', 'title': '一上總複習', 'desc': '首冊注音到第七課、語文天地、閱讀，每個單元都會出到', 'review': True,
      'units': ORDER, 'n': 26, 'mix': {}},
