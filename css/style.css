@@ -453,3 +453,4 @@ table.stat .btn.mini { min-height: 30px; padding: 2px 8px; }
 .cpick.right { border-color: var(--ok); background: #e6f4ea; }
 .cpick.wrong { border-color: var(--no); background: #fce8e6; text-decoration: line-through; }
 .cpick:disabled { color: inherit; opacity: 1; cursor: default; }
+.cpick.zyopt { border-radius: 30%; padding: 4px 8px; font-size: .8em; }

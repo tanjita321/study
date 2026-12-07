@@ -935,7 +935,7 @@
     const html = rich(q.q, null, (kind, arg, i) => {
       if (kind === 'sel') {
         groups[i] = { kind, items: arg.split('/') };
-        return `<span class="selg" data-g="${i}">（${groups[i].items.map((o, j) => `<button class="cpick" data-g="${i}" data-j="${j}">${esc(o)}</button>`).join('<span class="slash">／</span>')}）</span>`;
+        return `<span class="selg" data-g="${i}">（${groups[i].items.map((o, j) => `<button class="cpick${isZy(o) ? ' zyopt' : ''}" data-g="${i}" data-j="${j}">${isZy(o) ? R.zyOnly(o) : esc(o)}</button>`).join('<span class="slash">／</span>')}）</span>`;
       }
       if (kind === 'tap') {
         const cs = Array.from(arg), cells = R.zyCells(arg);
@@ -954,7 +954,7 @@
     const word = (g, j) => j === null || j === undefined ? '？' : groups[g].items[j];
     return {
       ready: () => v.every(x => x !== null),
-      grade: () => ({ correct: v.every((x, g) => x === q.a[g]), given: v.map((x, g) => word(g, x)).join('、'), answerHtml: q.a.map((x, g) => esc(word(g, x))).join('、') }),
+      grade: () => ({ correct: v.every((x, g) => x === q.a[g]), given: v.map((x, g) => word(g, x)).join('、'), answerHtml: q.a.map((x, g) => ansShow(word(g, x))).join('、') }),
       lock: () => { locked = true; $$('.cpick', el).forEach(b => { const g = +b.dataset.g, j = +b.dataset.j; b.disabled = true; if (j === q.a[g]) b.classList.add('right'); else if (v[g] === j) b.classList.add('wrong'); }); },
     };
   }

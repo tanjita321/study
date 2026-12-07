@@ -10,7 +10,7 @@ import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qtypes as QT
 import re
-from c1a_more import EXPAND, EXPAND2, PHR_C, FAMILY, PAT, PICFREE, POLY, YI, BU, LX, READ2
+from c1a_more import EXPAND, EXPAND2, PHR_C, FAMILY, PAT, PICFREE, POLY, YI, BU, LX, READ2, POLYW, SITU, USE, LINK, LINK2, LINK3, SAME, BANK, LUCK, NEAR, PICTO_CLOZE
 
 # ---------------------------------------------------------------- 注音工具
 SHENG = 'ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒㄓㄔㄕㄖㄗㄘㄙ'
@@ -58,7 +58,7 @@ def Zy(r):
     return '{{zy:' + r + '}}'
 
 
-# ---------------------------------------------------------------- 字表（南一一上生字表，2026-12-05 維軒提供照片）
+# ---------------------------------------------------------------- 字表（南一一上生字表，2026-12-05 家長提供照片）
 # 字：(注音, 筆畫或 None（不出筆畫題）, 部首寫法或 None（不出部首題）, 造詞參考, 句子)
 # 句子裡 [字] 是要考的字（可以出現兩次，例如悄悄）；句子可以是 (句子, 這個句子裡的讀音)，給破音字、輕聲用。
 # 每一課的「生字」考寫字；「認讀」字只考讀音（看國字寫注音、選讀音），不考寫國字。
@@ -474,6 +474,9 @@ def build(b):
     for c in b.sample('日月山木水人手門', 2): hz(u, c)
     c = pick('日月山木水人手門')
     b.fill(u, f'「{{{{big:{c}}}}}」一共有幾畫？\n{{}} 畫', [CH[c][1]], tn='筆畫')
+    # v1.24 加題：□中填哪一個字
+    for t, a, w in b.sample(PICTO_CLOZE, 2):
+        b.choice(u, f'□中應該填入哪一個字？\n{t}', '{{nz:' + a + '}}', ['{{nz:' + x + '}}' for x in w], tn='選字')
 
     # ======================== 第一冊各課 ========================
     def lesson(L):
@@ -523,7 +526,90 @@ def build(b):
         bad = pick([v for v in w if v not in RARE])
         b.add(u, type='hand', tn='改錯字', q=f'句子裡有一個錯字，把錯字和正確的字寫在格子裡：\n{t.replace("（　）", bad)}\n錯字：{{{{hw:1}}}}　改成：{{{{hw:1}}}}', a=[bad, a])
         more(u, L['uid'], cs, al)
+        more2(u, L['uid'], cs, al)
         return u
+
+    # ---- v1.24（2026-12-07）第二份考卷（各校一上期末）補的題型 ----
+    def zsel(r, wrongs):
+        """圈注音：r 正確讀音，回傳 sel 文字、正確位置"""
+        xs = sh([r] + wrongs)
+        return '{{sel:' + '/'.join(xs) + '}}', xs.index(r)
+
+    def more2(u, uid, cs, al):
+        X = LX[uid]
+        # 47 選詞填寫（每一格都從語詞框裡圈）
+        bank = BANK[uid]; words = [w for _, w in bank]
+        (t1, a1), (t2, a2) = b.sample(bank, 2)
+        o1, o2 = sh(words), sh(words)
+        q1 = t1.replace('（　）', '{{sel:' + '/'.join(o1) + '}}'); q2 = t2.replace('（　）', '{{sel:' + '/'.join(o2) + '}}')
+        b.add(u, type='circle', tn='選詞填寫', q=f'從語詞框裡選出適當的語詞，圈起來：\n【{"　".join(words)}】\n① {q1}\n② {q2}', a=[o1.index(a1), o2.index(a2)], at=[a1, a2])
+        # 48 圈出正確的注音（多音字一題、這課的字一題）
+        c = pick(X['poly']); ph, r = pick(POLY[c])
+        others = list(dict.fromkeys(x for _, x in POLY[c] if x != r))
+        s1, i1 = zsel(r, [others[0]])
+        c2 = pick(al); st, r2 = sent(c2)
+        w2 = confuse(b, r2, 1)
+        s2, i2 = zsel(r2, w2)
+        q2 = st.replace('[' + c2 + ']', '{{nz:' + c2 + '}}' + s2, 1).replace('[' + c2 + ']', '{{nz:' + c2 + '}}')
+        b.add(u, type='circle', tn='圈出正確的注音', q=f'圈出正確的注音：\n① 「{ph.replace("[" + c + "]", "{{nz:" + c + "}}" + s1)}」\n② {q2}', a=[i1, i2], at=[r, r2])
+        # 49 單位量詞（圈）
+        (l1, th1), (l2, th2) = [(lg, pick(th)) for lg, th in b.sample(LIANG, 2)]
+        def lsel(lg, th):
+            ws = b.sample([x for x, ys in LIANG if th not in ys and x != lg], 2)
+            xs = sh([lg] + ws); return '{{nz:一}}{{sel:' + '/'.join(xs) + '}}' + th, xs.index(lg)
+        x1, j1 = lsel(l1, th1); x2, j2 = lsel(l2, th2)
+        b.add(u, type='circle', tn='單位量詞', q=f'圈出正確的量詞：\n① {x1}　　② {x2}', a=[j1, j2], at=[l1, l2])
+        # 50 多音字造詞
+        c = pick([k for k in X['poly'] if k in POLYW])
+        (r1, w1), (r2, w2_) = POLYW[c]
+        b.add(u, type='hand', tn='多音字造詞', q=f'多音字：寫出兩種不同的注音，再各造一個詞：\n{{{{hp:{c}}}}}——{{{{hw:3}}}}\n{{{{hp:{c}}}}}——{{{{hw:3}}}}', a=[r1, w1, r2, w2_])
+        # 51 找相同的地方，再造詞
+        x, y, cm = pick(SAME[uid])
+        b.add(u, type='hand', tn='寫出相同處並造詞', q=f'「{x}」和「{y}」有一個相同的地方，寫出來，再各造一個詞：\n相同的地方：{{{{hw:1}}}}\n{x}——{{{{hw:2}}}}　　{y}——{{{{hw:2}}}}', a=[cm, CH[x][3], CH[y][3]])
+        # 52 部件合成字（連連看）
+        pool = [z for z in cs if z in COMP]
+        pool += [z for z in sh([z for z in COMP if z not in pool])][:4 - len(pool)] if len(pool) < 4 else []
+        ps = b.sample(pool, 4)
+        b.match(u, '連連看：兩個部分合起來是哪一個字？', [('{{nz:' + COMP[z][0] + '}}＋{{nz:' + COMP[z][1] + '}}', '{{nz:' + z + '}}') for z in ps])
+        # 53 說話情境
+        t, a_, w = pick(SITU)
+        b.choice(u, f'遇到這個情況，你會怎麼說？\n{t}', a_, w, tn='說話')
+        # 54 哪一個語詞用得對
+        ks = sh(list(USE)); good = ks[0]
+        opts = [pick(USE[good]).replace('（　）', '「' + good + '」')]
+        k1, k2 = ks[1], ks[2]
+        bad = [pick(USE[k1]).replace('（　）', '「' + k2 + '」'), pick(USE[k2]).replace('（　）', '「' + k1 + '」')]
+        b.choice(u, '下面哪一句「　」裡的語詞用得對？', opts[0], bad, tn='語詞使用', col=True)
+        # 55 哪一句沒有錯字
+        hs = b.sample(X['homo'], 3)
+        def fill_h(h, right):
+            return re.sub(r'\{([^|}]+)\|([^}]+)\}', lambda m: m.group(1) if right else m.group(2).split('|')[0], h)
+        b.choice(u, '下面哪一句沒有錯字？', fill_h(hs[0], True), [fill_h(hs[1], False), fill_h(hs[2], False)], tn='找錯字', col=True)
+        # 56 總筆畫數最多
+        cand = [z for z in cs if CH[z][1]]
+        for _ in range(50):
+            tri = b.sample(cand, 3)
+            if len({CH[z][1] for z in tri}) == 3: break
+        tri.sort(key=lambda z: -CH[z][1])
+        b.choice(u, '下面哪一個字的總筆畫數最多？', '{{nz:' + tri[0] + '}}', ['{{nz:' + z + '}}' for z in tri[1:]], tn='筆畫')
+        # 57 部首和其他不一樣
+        RN = lambda z: {'亻': '人'}.get(CH[z][2], CH[z][2])   # 亻和人算同一個部首
+        rs = [z for z in cs if CH[z][2] and sum(1 for w in CH if CH[w][2] and RN(w) == RN(z)) >= 2]
+        if not rs: rs = [z for z in CH if CH[z][2] and sum(1 for w in CH if CH[w][2] and RN(w) == RN(z)) >= 2]
+        z0 = pick(rs); rad = RN(z0)
+        z1 = pick([z for z in CH if CH[z][2] and RN(z) == rad and z != z0])
+        odd = pick([z for z in cs if CH[z][2] and RN(z) != rad] or [z for z in CH if CH[z][2] and RN(z) != rad])
+        b.choice(u, '下面哪一個字的部首和其他兩個不一樣？', '{{nz:' + odd + '}}', ['{{nz:' + z0 + '}}', '{{nz:' + z1 + '}}'], tn='部首')
+        # 58 連成通順的句子／詞語
+        k = pick([0, 1, 2])
+        if k == 0: b.match(u, '連連看：連成通順的句子', b.sample(LINK, 4))
+        elif k == 1: b.match(u, '連連看：連成適當的詞語', b.sample(LINK2, 4))
+        else: b.match(u, '連連看：連成適當的詞語', b.sample(LINK3, 3))
+        # u11 紅紅的春：過年的吉祥話
+        if uid == 'u11':
+            b.match(u, '連連看：過年吃的東西代表哪一句吉祥話？', b.sample(LUCK, 4))
+            a_ = pick([y for _, y in LUCK])
+            b.choice(u, '下面哪一句是過年常說的吉祥話？', a_, b.sample(['生日快樂', '晚安', '對不起', '請坐', '早安'], 2), tn='吉祥話')
 
     # ---- v1.21（2026-12-07）照南一第一、二課小考補的題型；孩子失分的照樣寫短語、擴充句子、造句、理解題排前面 ----
     def sel_text(t):
@@ -753,6 +839,11 @@ def build(b):
     b.choice(u, f'選出最適合的詞：（　）{t}', a, w, tn='疊字')
     x, y = pick(ANTI[4:])
     b.add(u, type='hand', tn='寫相反字', q=f'寫出意思相反的字：\n{x}　↔　{{{{hw:1}}}}　　　{y}　↔　{{{{hw:1}}}}', a=[y, x])
+    # v1.24 加題：意思相近、相反的連連看
+    for _ in range(2):
+        x, y, ok = pick(NEAR)
+        b.tf(u, f'「{x}」和「{y}」的意思差不多。', ok, tn='意思相近')
+    b.match(u, '連連看：意思相反的字詞', b.sample([('下', '上'), ('這', '那'), ('前', '後'), ('右', '左'), ('小', '大'), ('來', '去')], 4))
 
     # ======================== 閱讀測驗 ========================
     u = b.unit('u13', '閱讀測驗', '讀短文，回答問題', lim=30)
