@@ -1017,6 +1017,10 @@ def build(b):
     m = ri(1, 12); b.fill(u, f'{m} 月過完，下一個月是 {{}} 月。', [m % 12 + 1])
     u['mix'] = QT.MIX_CALC
 
+    # 2026-12-14 v1.25：每個單元補一批隨機選擇題（tools/more_choice.py），加在各單元最後
+    import more_choice
+    more_choice.add_1b(b)
+
     b.sec = None
     QT.reorg(b, [
         dict(id='u3', num='1', title='20以內的加法', lim=20, secs=[('1-1', '基本加法'), ('1-2', '5＋6和6＋5'), ('1-3', '加法算式的規律')]),
@@ -1065,9 +1069,9 @@ EXAMS = [
     {'id': 'r3', 'title': '小複習：第 6～7 單元', 'desc': '數數看有多少元、幾月幾日星期幾', 'review': True, 'small': True, 'n': 10, 'units': ['u7', 'u8']},
     {'id': 'r4', 'title': '小複習：第 8～9 單元', 'desc': '兩位數的加減法、分類整理', 'review': True, 'small': True, 'n': 10, 'units': ['u6', 'u9']},
     {'id': 'mid', 'title': '期中模擬考', 'spread': True, 'desc': '第 1～5 單元（20以內的加減、長度、100以內的數、形狀與形體）', 'n': 20,
-     'units': ['u3', 'u2', 'u5', 'u1', 'u4', 'u11'], 'mix': {'tf': 3, 'choice': 4, 'fill': 7, 'match': 2, 'draw': 1, 'write': 3}},
+     'units': ['u3', 'u2', 'u5', 'u1', 'u4', 'u11'], 'mix': {'tf': 2, 'choice': 6, 'fill': 6, 'match': 2, 'draw': 1, 'write': 3}},
     {'id': 'final', 'title': '期末模擬考', 'spread': True, 'desc': '第 6～9 單元（錢幣、日期、兩位數加減、分類整理）', 'n': 20,
-     'units': ['u7', 'u8', 'u6', 'u9', 'u12'], 'mix': {'tf': 3, 'choice': 5, 'fill': 7, 'match': 2, 'write': 3}},
+     'units': ['u7', 'u8', 'u6', 'u9', 'u12'], 'mix': {'tf': 2, 'choice': 7, 'fill': 6, 'match': 2, 'write': 3}},
     {'id': 'review', 'title': '一下總複習', 'desc': '全冊 9 個單元和加油讚，每個單元平均出題，每題馬上對答案', 'n': 20, 'review': True,
      'units': ['u3', 'u2', 'u5', 'u1', 'u4', 'u11', 'u7', 'u8', 'u6', 'u9', 'u12']},
 ]

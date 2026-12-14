@@ -899,6 +899,10 @@ def build(b):
     b.tf(u, f'紅色{{{{gridbar:{x}:#f28b82:9}}}}藍色{{{{gridbar:{y}:#8ab4f8:9}}}}紅色比藍色{w} {abs(x - y)} 格。', (x > y) == (w == '長'))
     u['mix'] = {'match': 1, 'draw': 1, 'tf': 2, 'choice': 2, 'fill': 3, 'write': 1}
 
+    # 2026-12-14 v1.25：每個單元補一批隨機選擇題（tools/more_choice.py），加在各單元最後
+    import more_choice
+    more_choice.add_1a(b)
+
     b.sec = None
     QT.reorg(b, [
         dict(id='u1', num='1', title='10以內的數', lim=10, secs=[('1-1', '1～5的數'), ('1-2', '6～10的數'), ('1-3', '點數與對應')], mix=QT.MIX_NUM),
@@ -948,9 +952,9 @@ EXAMS = [
     {'id': 'r3', 'title': '小複習：第 6～7 單元', 'desc': '10以內的加法、10以內的減法', 'review': True, 'small': True, 'n': 10, 'units': ['u6', 'u7']},
     {'id': 'r4', 'title': '小複習：第 8～9 單元', 'desc': '30以內的數、時間', 'review': True, 'small': True, 'n': 10, 'units': ['u8', 'u9']},
     {'id': 'mid', 'title': '期中模擬考', 'spread': True, 'desc': '第 1～5 單元（10以內的數～認識形狀）', 'n': 20,
-     'units': ['u1', 'u2', 'u3', 'u4', 'u5', 'u11'], 'mix': {'tf': 4, 'choice': 5, 'fill': 8, 'match': 2, 'draw': 1}},
+     'units': ['u1', 'u2', 'u3', 'u4', 'u5', 'u11'], 'mix': {'tf': 3, 'choice': 7, 'fill': 7, 'match': 2, 'draw': 1}},
     {'id': 'final', 'title': '期末模擬考', 'spread': True, 'desc': '第 6～9 單元（加法、減法、30以內的數、時間）', 'n': 20,
-     'units': ['u6', 'u7', 'u8', 'u9', 'u12'], 'mix': {'tf': 3, 'choice': 4, 'fill': 6, 'match': 2, 'draw': 1, 'write': 4}},
+     'units': ['u6', 'u7', 'u8', 'u9', 'u12'], 'mix': {'tf': 2, 'choice': 6, 'fill': 5, 'match': 2, 'draw': 1, 'write': 4}},
     {'id': 'review', 'title': '一上總複習', 'desc': '全冊 9 個單元和加油讚，每個單元平均出題，每題馬上對答案', 'n': 20, 'review': True,
      'units': ['u1', 'u2', 'u3', 'u4', 'u5', 'u11', 'u6', 'u7', 'u8', 'u9', 'u12', 'u13']},
 ]

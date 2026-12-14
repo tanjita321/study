@@ -11,8 +11,9 @@
 #   match 連連看、draw 畫圖題（draw/ring）、tf 是非、choice 選擇（含排順序）、fill 填空、write 手寫算式
 import json, random, re
 
-MIX_CALC = {'match': 1, 'draw': 1, 'tf': 1, 'choice': 2, 'fill': 2, 'write': 3}   # 加減計算
-MIX_NUM = {'match': 1, 'draw': 1, 'tf': 2, 'choice': 2, 'fill': 4}                # 認識數
+# v1.25（2026-12-14）維軒反映選擇題太少：計算和認識數的單元，選擇題從每 10 題 2 題提高到 3 題
+MIX_CALC = {'match': 1, 'draw': 1, 'tf': 1, 'choice': 3, 'fill': 2, 'write': 2}   # 加減計算
+MIX_NUM = {'match': 1, 'draw': 1, 'tf': 2, 'choice': 3, 'fill': 3}                # 認識數
 MIX_CONCEPT = {'match': 1, 'tf': 2, 'choice': 4, 'fill': 3}                       # 形狀、時鐘、長度、位置、統計
 MIX_MEASURE = {'match': 1, 'tf': 2, 'choice': 3, 'fill': 3, 'write': 1}           # 長度加減、錢幣（有應用題）
 

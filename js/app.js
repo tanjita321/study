@@ -480,7 +480,7 @@
   function choice(q, el, changed) {
     let v = null;
     el.innerHTML = `<div class="qtext">${rich(q.q)}</div>
-      <div class="opts ${q.col ? 'col' : ''} ${q.big ? 'bigtext' : ''}">${q.opts.map((o, i) => `<button class="opt ${/^[^\x00-\x7F\u4e00-\u9fff]{1,3}$/.test(o) ? 'emoji' : ''}" data-i="${i}"><span class="olabel">${'ABCD'[i]}</span>${rich(o)}</button>`).join('')}</div>`;
+      <div class="opts ${q.col ? 'col' : ''} ${q.big ? 'bigtext' : ''}">${q.opts.map((o, i) => `<button class="opt ${/^[^\x00-\x7F\u4e00-\u9fff]{1,3}$/.test(o) ? 'emoji' : ''}" data-i="${i}"><span class="olabel">(${i + 1})</span>${rich(o)}</button>`).join('')}</div>`;
     $$('.opt', el).forEach(b => b.onclick = () => { v = +b.dataset.i; $$('.opt', el).forEach(x => x.classList.toggle('sel', x === b)); changed(); });
     return {
       ready: () => v !== null,
