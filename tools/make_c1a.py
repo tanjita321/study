@@ -931,6 +931,7 @@ EXAMS = [
     {'id': 'q1', 'title': '第一、二課小考', 'desc': '小船、印手印', 'units': ['u4', 'u5'], 'n': 20, 'bytn': True, 'must': MUST},
     {'id': 'q2', 'title': '第三課小考', 'desc': '吹泡泡、語文天地一', 'units': ['u6', 'u7'], 'n': 20, 'bytn': True, 'must': MUST},
     {'id': 'q3', 'title': '第四、五課小考', 'desc': '你好、外星人', 'units': ['u8', 'u9'], 'n': 20, 'bytn': True, 'must': MUST},
+    {'id': 'q5', 'title': '第五、六課小考', 'desc': '外星人、小金魚', 'units': ['u9', 'u10'], 'n': 20, 'bytn': True, 'must': MUST},
     {'id': 'q4', 'title': '第六、七課小考', 'desc': '小金魚、紅紅的春、語文天地二', 'units': ['u10', 'u11', 'u12'], 'n': 20, 'bytn': True, 'must': MUST},
     # v1.16 一上總複習：13 個單元每個抽 2 題（照單元題型比例），一般練習模式，每題即時對答案
     {'id': 'review', 'title': '一上總複習', 'desc': '首冊注音到第七課、語文天地、閱讀，每個單元都會出到', 'review': True,
