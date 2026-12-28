@@ -295,6 +295,10 @@ def check_q(q, lim):
     elif t == 'hand':   # 國語手寫：{{hz:注音}} 寫國字、{{hp:字}} 寫注音、{{hw:n}} 一排 n 格
         n = len(re.findall(r'\{\{h[zpw]:[^}]+\}\}', s))
         assert n == len(q['a']) >= 1 and all(isinstance(x, str) and x for x in q['a']), (qid, s, q['a'])
+        taps = re.findall(r'\{\{tap:([^}]+)\}\}', s)   # 改錯字：先圈錯字再手寫
+        assert len(taps) == len(q.get('tap', [])) == len(q.get('tapt', [])), (qid, s)
+        for arg, i, c in zip(taps, q.get('tap', []), q.get('tapt', [])):
+            assert arg[i] == c and c not in q['a'], (qid, s)
     elif t == 'circle':   # 國語圈圈看：{{sel:a/b}} 圈對的字、{{tap:句子}} 圈多餘的字
         gs = re.findall(r'\{\{(sel|tap):([^}]+)\}\}', s)
         assert len(gs) == len(q['a']) == len(q['at']) >= 1, (qid, s)

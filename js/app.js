@@ -379,7 +379,7 @@
     fb.classList.remove('hidden');
     fb.className = 'feedback ' + (r.pending ? 'pend' : r.correct ? 'ok' : 'no');
     fb.innerHTML = r.pending
-      ? `<div class="big-mark">📝</div><div>${Z('寫好了！請爸爸媽媽看看寫得對不對。')}<br>${Z('參考答案：')}<span class="ans">${r.answerHtml}</span></div>`
+      ? `<div class="big-mark">📝</div><div>${Z((r.note || '') + '寫好了！請爸爸媽媽看看寫得對不對。')}<br>${Z('參考答案：')}<span class="ans">${r.answerHtml}</span></div>`
       : r.correct
       ? `<div class="big-mark">⭕</div><div>${Z('答對了！')}${r.note ? '<br><small>' + esc(r.note) + '</small>' : ''}</div>`
       : `<div class="big-mark">✖️</div><div>${Z('再想想看喔！')}<br>${Z('正確答案：')}<span class="ans">${r.answerHtml}</span></div>`;
@@ -850,10 +850,17 @@
   }
   const isZy = t => /^[ㄅ-ㄩˊˇˋ˙ ]+$/.test(String(t));
   const ansShow = a => [].concat(a).map(x => isZy(x) ? rich(`{{zy:${x}}}`) : esc(x)).join('、');
+  // 句子裡每個國字都可以點（圈多餘的字、圈錯字）
+  function tapHtml(arg, g) {
+    const cells = R.zyCells(arg);
+    return `<span class="tapg" data-g="${g}">${Array.from(arg).map((c, j) => /[\u4e00-\u9fff]/.test(c) ? `<button class="cpick tap" data-g="${g}" data-j="${j}">${cells[j]}</button>` : cells[j]).join('')}</span>`;
+  }
+  // 改錯字：{{tap:句子}} 先圈出錯字（q.tap 是位置、q.tapt 是錯字，電腦判），再手寫正確的字（家長判）
   function hand(q, el, changed) {
     let locked = false, zoom = null;
-    const labels = [];
+    const labels = [], taps = [];   // taps：每個要圈的句子，v 是圈到的位置
     const html = rich(q.q, null, (kind, arg, i) => {
+      if (kind === 'tap') { taps.push({ g: i, cs: Array.from(arg), v: null }); return tapHtml(arg, i); }
       if (kind === 'hz') { labels[i] = { kind, html: R.zyOnly(arg, 'hzy') }; return `<span class="hslot hz" data-h="${i}"><canvas class="hand hcell"></canvas>${R.zyOnly(arg, 'hzy')}</span>`; }
       if (kind === 'hp') { labels[i] = { kind, html: `<span class="hgiven">${esc(arg)}</span>` }; return `<span class="hslot hp" data-h="${i}"><span class="hgiven">${esc(arg)}</span><canvas class="hand hzbox"></canvas></span>`; }
       const n = Math.max(1, +arg || 2), cols = Math.min(n, 8), rows = Math.ceil(n / cols);
@@ -861,29 +868,33 @@
       return `<span class="hslot hw" data-h="${i}"><canvas class="hand hrow" style="--c:${cols};--r:${rows}"></canvas></span>`;
     });
     el.innerHTML = `<div class="qtext ctext">${html}</div>
-      <p class="hint">${Z('點一下格子，會跳出大格子給你寫。寫好按「寫好了」。')}</p>`;
+      <p class="hint">${Z((taps.length ? '先點一下錯字，把它圈起來。再' : '') + '點一下格子，會跳出大格子給你寫。寫好按「寫好了」。')}</p>`;
+    const picks = (t, root) => $$(`.cpick[data-g="${t.g}"]`, root);
+    const paintTaps = root => taps.forEach(t => picks(t, root).forEach(b => b.classList.toggle('on', t.v === +b.dataset.j)));
+    taps.forEach(t => picks(t, el).forEach(b => b.onclick = () => { if (locked) return; t.v = +b.dataset.j; paintTaps(el); changed(); }));
     const BIG_LW = { hz: 10, hp: 8, hw: 8 };
     const slots = $$('.hslot[data-h]', el).map(sp => {
       const k = +sp.dataset.h, L = labels[k], cv = $('canvas', sp);
       const bg = L.kind === 'hp' ? tianBg(1, 1, false) : L.kind === 'hw' ? tianBg(L.cols, L.rows) : tianBg(1, 1);
       const hc = new R.HandCanvas(cv, { guides: false, lineWidth: 3, bg });
       sp.addEventListener('click', () => { if (!locked) openZoom(k); });
-      return { sp, cv, hc, L, bg };
+      return { k, sp, cv, hc, L, bg };
     });
     // 放大的書寫格：照小格子的比例放大，寫完把筆跡縮回小格子
     function openZoom(k) {
-      const sl = slots[k], L = sl.L, sw = sl.hc.w || 1, sh = sl.hc.h || 1, asp = sw / sh;
+      const sl = slots.find(s => s.k === k), L = sl.L, sw = sl.hc.w || 1, sh = sl.hc.h || 1, asp = sw / sh;
       const side = L.kind === 'hw' ? 0 : L.kind === 'hp' ? 150 : 150;
       const maxW = Math.min(window.innerWidth * 0.94 - side - 40, 900), maxH = window.innerHeight * (L.kind === 'hp' ? 0.6 : 0.5);
       const W = Math.round(Math.min(maxW, maxH * asp)), H = Math.round(W / asp), f = W / sw;
       const ov = document.createElement('div');
       ov.className = 'hzoom';
       ov.innerHTML = `<div class="hzoom-box">
-          <div class="hzoom-q">${rich(q.q)}</div>
+          <div class="hzoom-q">${rich(q.q, null, taps.length ? (kind, arg, i) => kind === 'tap' ? tapHtml(arg, i) : R.handStatic(kind, arg) : null)}</div>
           <div class="hzoom-stage">${L.kind === 'hp' ? `<span class="hzoom-label">${L.html}</span>` : ''}<canvas class="hand hzoomcv" style="width:${W}px;height:${H}px"></canvas>${L.kind === 'hz' ? `<span class="hzoom-label">${L.html}</span>` : ''}</div>
           <div class="pad-tools"><button class="btn" data-z="undo">${Z('↩️ 擦一筆')}</button><button class="btn" data-z="clear">${Z('🧽 全部擦')}</button><button class="btn" data-z="cancel">✕</button><button class="btn primary" data-z="ok">${Z('✔ 寫好了')}</button></div>
         </div>`;
       document.body.appendChild(ov);
+      taps.forEach(t => picks(t, ov).forEach(b => { b.disabled = true; })); paintTaps(ov);   // 大格子上方的句子只看，不能點
       const big = new R.HandCanvas($('canvas', ov), { guides: false, lineWidth: BIG_LW[L.kind], bg: sl.bg });
       big.strokes = sl.hc.strokes.map(st => st.map(p => ({ x: p.x * f, y: p.y * f })));
       big.draw();
@@ -923,9 +934,22 @@
       return c.toDataURL('image/png');
     }
     return {
-      ready: () => slots.length > 0 && slots.every(s => !s.hc.isEmpty()),
-      grade: () => ({ correct: false, pending: true, given: '（手寫）', answerHtml: ansShow(q.a), extra: { pending: true, img: composite() } }),
-      lock: () => { locked = true; el.classList.add('locked'); },
+      ready: () => slots.length > 0 && slots.every(s => !s.hc.isEmpty()) && taps.every(t => t.v !== null),
+      grade: () => {
+        if (!taps.length) return { correct: false, pending: true, given: '（手寫）', answerHtml: ansShow(q.a), extra: { pending: true, img: composite() } };
+        // 圈錯了就算答錯；圈對了，手寫的字等家長判
+        const ok = taps.every((t, k) => t.v === q.tap[k]), bad = q.tapt.join('、');
+        return {
+          correct: false, pending: ok, note: ok ? '錯字圈對了！' : '',
+          given: `圈「${taps.map(t => t.cs[t.v]).join('、')}」${ok ? '（圈對了）' : `（圈錯了，錯字是「${bad}」）`}＋手寫`,
+          answerHtml: Z(`錯字是「${bad}」，要改成「${q.a.join('、')}」`),
+          extra: { ...(ok ? { pending: true } : {}), img: composite() },
+        };
+      },
+      lock: () => {
+        locked = true; el.classList.add('locked');
+        taps.forEach((t, k) => picks(t, el).forEach(b => { const j = +b.dataset.j; b.disabled = true; if (j === q.tap[k]) b.classList.add('right'); else if (t.v === j) b.classList.add('wrong'); }));
+      },
       destroy: () => { if (zoom) zoom.close(false); slots.forEach(s => s.hc.destroy()); },
     };
   }
@@ -938,9 +962,8 @@
         return `<span class="selg" data-g="${i}">（${groups[i].items.map((o, j) => `<button class="cpick${isZy(o) ? ' zyopt' : ''}" data-g="${i}" data-j="${j}">${isZy(o) ? R.zyOnly(o) : esc(o)}</button>`).join('<span class="slash">／</span>')}）</span>`;
       }
       if (kind === 'tap') {
-        const cs = Array.from(arg), cells = R.zyCells(arg);
-        groups[i] = { kind, items: cs };
-        return `<span class="tapg" data-g="${i}">${cs.map((c, j) => /[\u4e00-\u9fff]/.test(c) ? `<button class="cpick tap" data-g="${i}" data-j="${j}">${cells[j]}</button>` : cells[j]).join('')}</span>`;
+        groups[i] = { kind, items: Array.from(arg) };
+        return tapHtml(arg, i);
       }
       return '';
     });

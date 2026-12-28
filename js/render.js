@@ -534,5 +534,5 @@
     destroy() { this.ro.disconnect(); }
   }
 
-  window.R = { esc, rich, zy, zyText, zyCells, zyOnly, plain, speak, beep, clockSVG, shapeSVG, solidSVG, coinsSVG, HandCanvas };
+  window.R = { esc, rich, zy, zyText, zyCells, zyOnly, handStatic, plain, speak, beep, clockSVG, shapeSVG, solidSVG, coinsSVG, HandCanvas };
 })();
