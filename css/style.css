@@ -383,6 +383,18 @@ canvas.hand.active { border-color: var(--pri); box-shadow: 0 0 0 3px #ffe2b8; }
 .hzoom-label .hgiven { font-size: 120px; font-weight: 700; }
 .hzoom .pad-tools { justify-content: center; }
 .hzoom .pad-tools .btn { font-size: 20px; }
+/* 造句、短語：一次放大一格（v1.28） */
+.hzoom.cells .hzoom-box { width: min(760px, 98vw); }
+.hzoom.cells .hzoom-q { max-height: 18vh; }
+.hnow .hbox { border-color: var(--pri); background: #ffe2b8; }
+.hzoom-strip { display: flex; justify-content: center; margin: 4px 0 8px; }
+.hzoom-strip button { flex: 0 1 56px; min-width: 0; aspect-ratio: 1; padding: 0; background: #fff; border: 2px solid #9fc0e8; margin-left: -2px; cursor: pointer; }
+.hzoom-strip button.on { border: 4px solid var(--pri); background: #fff6e6; z-index: 1; }
+.hzoom-strip canvas { display: block; width: 100%; height: 100%; }
+.hzoom.cells .hzoomcv { width: min(86vw, 47vh, 560px); height: auto; aspect-ratio: 1; }
+.hzoom.cells .pad-tools .btn { padding: 8px 12px; }
+.hzoom.cells .btn:disabled { opacity: .35; }
+@media (max-width: 600px) { .hzoom.cells .hzoom-q { max-height: 12vh; } .hzoom.cells .hzoomcv { width: min(80vw, 38vh); } .hzoom.cells .pad-tools { gap: 6px; } .hzoom.cells .pad-tools .btn { font-size: 16px; padding: 4px 8px; min-height: 42px; } }
 /* 模擬考（v1.12） */
 .mixed { display: flex; flex-wrap: wrap; gap: 12px; }
 .btn.exam { display: flex; flex-direction: column; align-items: flex-start; background: #eef3fb; border-color: #9fc0e8; color: #1f3b66; font-weight: 700; }

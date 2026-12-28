@@ -834,7 +834,7 @@
   }
   /* ---------- 國語手寫題：看注音寫國字、看國字寫注音、造詞、造句 ----------
      題目裡的 {{hz:ㄩˊ}} 是寫國字的田字格（旁邊印注音），{{hp:魚}} 是國字旁邊寫注音的直格，
-     {{hw:4}} 是一排 4 個格子（造詞、造句）。電腦不認字，存下筆跡給家長在家長區判對錯。 */
+     {{hw:4}} 是一排 4 個格子（造詞、造句），3 格以上放大時一次寫一格。電腦不認字，存下筆跡給家長在家長區判對錯。 */
   function tianBg(cols, rows, cross = true) {
     return (x, w, h) => {
       const cw = w / cols, ch = h / rows;
@@ -864,11 +864,11 @@
       if (kind === 'hz') { labels[i] = { kind, html: R.zyOnly(arg, 'hzy') }; return `<span class="hslot hz" data-h="${i}"><canvas class="hand hcell"></canvas>${R.zyOnly(arg, 'hzy')}</span>`; }
       if (kind === 'hp') { labels[i] = { kind, html: `<span class="hgiven">${esc(arg)}</span>` }; return `<span class="hslot hp" data-h="${i}"><span class="hgiven">${esc(arg)}</span><canvas class="hand hzbox"></canvas></span>`; }
       const n = Math.max(1, +arg || 2), cols = Math.min(n, 8), rows = Math.ceil(n / cols);
-      labels[i] = { kind, cols, rows };
+      labels[i] = { kind, n, cols, rows };
       return `<span class="hslot hw" data-h="${i}"><canvas class="hand hrow" style="--c:${cols};--r:${rows}"></canvas></span>`;
     });
     el.innerHTML = `<div class="qtext ctext">${html}</div>
-      <p class="hint">${Z((taps.length ? '先點一下錯字，把它圈起來。再' : '') + '點一下格子，會跳出大格子給你寫。寫好按「寫好了」。')}</p>`;
+      <p class="hint">${Z((taps.length ? '先點一下錯字，把它圈起來。再' : '') + '點一下格子，會跳出大格子給你寫。' + (labels.some(L => L && L.kind === 'hw' && L.n >= 3) ? '一次寫一個字，寫好按「下一格」，全部寫完按「寫好了」。' : '寫好按「寫好了」。'))}</p>`;
     const picks = (t, root) => $$(`.cpick[data-g="${t.g}"]`, root);
     const paintTaps = root => taps.forEach(t => picks(t, root).forEach(b => b.classList.toggle('on', t.v === +b.dataset.j)));
     taps.forEach(t => picks(t, el).forEach(b => b.onclick = () => { if (locked) return; t.v = +b.dataset.j; paintTaps(el); changed(); }));
@@ -876,10 +876,71 @@
     const slots = $$('.hslot[data-h]', el).map(sp => {
       const k = +sp.dataset.h, L = labels[k], cv = $('canvas', sp);
       const bg = L.kind === 'hp' ? tianBg(1, 1, false) : L.kind === 'hw' ? tianBg(L.cols, L.rows) : tianBg(1, 1);
-      const hc = new R.HandCanvas(cv, { guides: false, lineWidth: 3, bg });
-      sp.addEventListener('click', () => { if (!locked) openZoom(k); });
+      const hc = new R.HandCanvas(cv, { guides: false, lineWidth: 3, bg, scaleOnResize: true });
+      sp.addEventListener('click', e => {
+        if (locked) return;
+        if (L.kind !== 'hw' || L.n < 3) return openZoom(k);
+        const r = cv.getBoundingClientRect(), at = (v, n) => Math.max(0, Math.min(n - 1, Math.floor(v * n)));
+        openCells(k, at((e.clientY - r.top) / r.height, L.rows) * L.cols + at((e.clientX - r.left) / r.width, L.cols));
+      });
       return { k, sp, cv, hc, L, bg };
     });
+    // 大格子上方的題目（只看不能點）；now 是正在寫的那一排格子，標成橘色
+    const zoomQ = now => rich(q.q, null, (kind, arg, i) => kind === 'tap' ? tapHtml(arg, i) : i === now ? `<span class="hnow">${R.handStatic(kind, arg)}</span>` : R.handStatic(kind, arg));
+    // 造句、短語（3 格以上）：一次只放大一格，寫完按「下一格」。cells 存每格的筆跡，座標是 0～1 的比例
+    function openCells(k, start) {
+      const sl = slots.find(s => s.k === k), { n, cols, rows } = sl.L, LW = 0.028;
+      const cells = sl.cells || (sl.cells = Array.from({ length: n }, () => []));
+      let cur = cells.some(c => c.length) ? Math.min(start, n - 1) : 0;   // 整排都還沒寫就從第一格開始
+      const ov = document.createElement('div');
+      ov.className = 'hzoom cells';
+      ov.innerHTML = `<div class="hzoom-box">
+          <div class="hzoom-q">${zoomQ(k)}</div>
+          <div class="hzoom-strip" style="--n:${n}">${cells.map((_, i) => `<button data-c="${i}" aria-label="第 ${i + 1} 格"><canvas width="104" height="104"></canvas></button>`).join('')}</div>
+          <div class="hzoom-stage"><canvas class="hand hzoomcv"></canvas></div>
+          <div class="pad-tools"><button class="btn" data-z="undo">${Z('↩️ 擦一筆')}</button><button class="btn" data-z="clear">${Z('🧽 擦這格')}</button><button class="btn" data-z="prev">${Z('◀ 上一格')}</button><button class="btn" data-z="next">${Z('下一格 ▶')}</button><button class="btn" data-z="ok">${Z('✔ 寫好了')}</button></div>
+        </div>`;
+      document.body.appendChild(ov);
+      const bt = z => $(`[data-z="${z}"]`, ov), thumbs = $$('.hzoom-strip button', ov);
+      const big = new R.HandCanvas($('.hzoomcv', ov), { guides: false, bg: tianBg(1, 1), scaleOnResize: true, onChange: () => keep() });
+      const thumb = i => {
+        const c = $('canvas', thumbs[i]), x = c.getContext('2d'), S = c.width;
+        x.clearRect(0, 0, S, S);
+        x.strokeStyle = '#1f2d5a'; x.lineWidth = S * 0.045; x.lineCap = x.lineJoin = 'round';
+        for (const st of cells[i]) { x.beginPath(); x.moveTo(st[0].x * S, st[0].y * S); st.forEach(p => x.lineTo(p.x * S, p.y * S)); if (st.length === 1) x.lineTo(st[0].x * S + .1, st[0].y * S); x.stroke(); }
+      };
+      const in01 = v => Math.max(0.01, Math.min(0.99, v));   // 寫出格子外的筆畫收在這一格裡，不會跑到隔壁格
+      function keep() {
+        cells[cur] = big.strokes.map(st => st.map(p => ({ x: in01(p.x / big.w), y: in01(p.y / big.h) })));
+        thumb(cur);
+      }
+      function show(i) {
+        cur = i;
+        big.lineWidth = big.w * LW;
+        big.strokes = cells[i].map(st => st.map(p => ({ x: p.x * big.w, y: p.y * big.h })));
+        big.draw();
+        thumbs.forEach((b, j) => b.classList.toggle('on', j === i));
+        bt('prev').disabled = i === 0; bt('next').disabled = i === n - 1;
+        bt('next').classList.toggle('primary', i < n - 1); bt('ok').classList.toggle('primary', i === n - 1);
+      }
+      const go = i => { big.cur = null; keep(); show(i); };
+      const close = () => {
+        keep();
+        const cw = sl.hc.w / cols, ch = sl.hc.h / rows;
+        sl.hc.strokes = cells.flatMap((c, i) => c.map(st => st.map(p => ({ x: (i % cols + p.x) * cw, y: (Math.floor(i / cols) + p.y) * ch }))));
+        sl.hc.lineWidth = Math.max(1.5, cw * LW);
+        sl.hc.draw(); changed();
+        clearTimeout(big.tmr); big.destroy(); ov.remove(); zoom = null;
+      };
+      thumbs.forEach((b, i) => { b.onclick = () => go(i); thumb(i); });
+      bt('undo').onclick = () => big.undo();
+      bt('clear').onclick = () => big.clear();
+      bt('prev').onclick = () => go(cur - 1);
+      bt('next').onclick = () => go(cur + 1);
+      bt('ok').onclick = close;
+      show(cur);
+      zoom = { close };
+    }
     // 放大的書寫格：照小格子的比例放大，寫完把筆跡縮回小格子
     function openZoom(k) {
       const sl = slots.find(s => s.k === k), L = sl.L, sw = sl.hc.w || 1, sh = sl.hc.h || 1, asp = sw / sh;
@@ -889,7 +950,7 @@
       const ov = document.createElement('div');
       ov.className = 'hzoom';
       ov.innerHTML = `<div class="hzoom-box">
-          <div class="hzoom-q">${rich(q.q, null, taps.length ? (kind, arg, i) => kind === 'tap' ? tapHtml(arg, i) : R.handStatic(kind, arg) : null)}</div>
+          <div class="hzoom-q">${zoomQ(-1)}</div>
           <div class="hzoom-stage">${L.kind === 'hp' ? `<span class="hzoom-label">${L.html}</span>` : ''}<canvas class="hand hzoomcv" style="width:${W}px;height:${H}px"></canvas>${L.kind === 'hz' ? `<span class="hzoom-label">${L.html}</span>` : ''}</div>
           <div class="pad-tools"><button class="btn" data-z="undo">${Z('↩️ 擦一筆')}</button><button class="btn" data-z="clear">${Z('🧽 全部擦')}</button><button class="btn" data-z="cancel">✕</button><button class="btn primary" data-z="ok">${Z('✔ 寫好了')}</button></div>
         </div>`;
