@@ -93,6 +93,14 @@
     (u.pool || []).forEach(pid => { const pu = bank.units.find(x => x.id === pid); if (pu) pu.questions.forEach(q => out.push({ q, u: pu, sec: u.poolSec })); });
     return sec ? out.filter(x => x.sec === sec) : out;
   }
+  // 某個單元、複習或考卷（id）的出題範圍；all 是綜合測驗。錯題重練和列表上的「待加強」都用這個
+  function scopePool(bank, id, sec) {
+    const u = bank.units.find(x => x.id === id);
+    if (u) return unitPool(bank, u, sec);
+    const ex = (bank.exams || []).find(e => e.id === id), out = [];
+    bank.units.forEach(x => { if (ex ? ex.units.includes(x.id) : id === 'all' && !x.hidden) x.questions.forEach(q => out.push({ q, u: x })); });
+    return out;
+  }
   function secName(u, sec) { const s = (u && u.secs || []).find(x => x[0] === sec); return s ? s[1] : ''; }
 
   /* 「一回」的紀錄：v1.18 起每筆作答記下 rid（第幾回）、rk（單元或考卷 id）、rm（模式）、rn（這回幾題）。
@@ -144,31 +152,35 @@
     const L = Store.latestByQ();
     const RS = roundStats(gid, bank);
     const progs = Store.allProgress().filter(p => p.gid === gid).sort((a, b) => b.ts - a.ts);
-    const progOf = id => progs.find(p => p.unitId === id);
-    const progTag = p => p ? `<a class="tag paused" data-key="${esc(p.key)}" href="${playHref(p)}">${Z(`⏸ 還沒寫完 ${p.i}/${p.n}`)}</a>` : '';
+    // 錯題重練寫到一半的另外算，不然考卷的「開始考試」會變成繼續寫錯題
+    const progOf = id => progs.find(p => p.unitId === id && p.mode !== 'wrong');
+    const wprogOf = id => progs.find(p => p.unitId === id && p.mode === 'wrong');
+    const progTag = p => p ? `<a class="tag paused" data-key="${esc(p.key)}" href="${playHref(p)}">${Z(`⏸ ${p.mode === 'wrong' ? '錯題重練' : ''}還沒寫完 ${p.i}/${p.n}`)}</a>` : '';
+    const wrongN = id => scopePool(bank, id).filter(x => isWrong(L[x.q.id])).length;
+    const wrongTag = n => n ? `<small class="bad">${Z(`待加強 ${n} 題`)}</small>` : '';
+    const wrongBtn = (id, n) => { const p = wprogOf(id); return p || n ? `<a class="btn"${p ? ` data-key="${esc(p.key)}"` : ''} href="${p ? playHref(p) : `#/play/${gid}/${id}/wrong`}">${Z('錯題重練')}</a>` : ''; };
     const doneLine = (id, exam) => { const r = RS[id]; if (!r) return ''; return exam ? `<span class="done">${Z(`考過 ${r.count} 次・上次 ${r.last.t ? Math.round(r.last.c / r.last.t * 100) + ' 分' : '等爸媽批改'}`)}</span>` : `<span class="done">${starHtml(starsOf(r.last.c, r.last.t))}${Z(`練過 ${r.count} 次`)}</span>`; };
     const startBtn = (id, href, p, exam) => `<a class="btn primary"${p ? ` data-key="${esc(p.key)}"` : ''} href="${p ? playHref(p) : href}">${Z(p ? '繼續寫' : RS[id] ? (exam ? '再考一次' : '再練一次') : (exam ? '開始考試' : '開始練習'))}</a>`;
     const unitCard = (u, i) => {
-      let right = 0, wrong = 0, pend = 0;
-      unitPool(bank, u).forEach(({ q }) => { const s = L[q.id]; if (s) { s.last.correct ? right++ : s.last.pending ? pend++ : wrong++; } });
+      const wrong = wrongN(u.id), pend = unitPool(bank, u).filter(({ q }) => L[q.id] && !L[q.id].last.correct && L[q.id].last.pending).length;
       const p = progOf(u.id);
       const secs = (u.secs || []).map(([sid, nm]) => `<a class="sec" href="#/play/${gid}/${u.id}/new/${encodeURIComponent(sid)}">${/^\d/.test(sid) ? `<i>${esc(sid)}</i>` : ''}${Z(nm)}</a>`).join('');
-      const st = [progTag(p), doneLine(u.id), pend ? `<small>${Z(`等爸媽看 ${pend} 題`)}</small>` : '', wrong ? `<small class="bad">${Z(`待加強 ${wrong} 題`)}</small>` : ''].filter(Boolean).join('');
+      const st = [progTag(p), progTag(wprogOf(u.id)), doneLine(u.id), pend ? `<small>${Z(`等爸媽看 ${pend} 題`)}</small>` : '', wrongTag(wrong)].filter(Boolean).join('');
       return `<div class="unit${u.pool ? ' review' : ''}">
         <div class="unum">${esc(u.num || String(i))}</div>
         <div class="uinfo"><b>${Z(u.title)}</b>${u.desc ? `<small>${Z(u.desc)}</small>` : ''}${secs ? `<div class="secs">${secs}</div>` : ''}
           ${st ? `<div class="ustat">${st}</div>` : ''}</div>
         <div class="ubtns">
           ${startBtn(u.id, `#/play/${gid}/${u.id}/new`, p)}
-          ${wrong ? `<a class="btn" href="#/play/${gid}/${u.id}/wrong">${Z('錯題重練')}</a>` : ''}
+          ${wrongBtn(u.id, wrong)}
         </div></div>`;
     };
     const exCard = (ex, cls, icon, note) => {
-      const p = progOf(ex.id), st = [progTag(p), doneLine(ex.id, cls === 'exam')].filter(Boolean).join('');
+      const p = progOf(ex.id), wrong = wrongN(ex.id), st = [progTag(p), progTag(wprogOf(ex.id)), doneLine(ex.id, cls === 'exam'), wrongTag(wrong)].filter(Boolean).join('');
       return `<div class="unit ${cls}">
         <div class="unum">${icon}</div>
         <div class="uinfo"><b>${Z(ex.title)}</b><small>${Z((ex.desc || '') + note)}</small>${st ? `<div class="ustat">${st}</div>` : ''}</div>
-        <div class="ubtns">${startBtn(ex.id, `#/play/${gid}/${ex.id}/exam`, p, cls === 'exam')}</div></div>`;
+        <div class="ubtns">${startBtn(ex.id, `#/play/${gid}/${ex.id}/exam`, p, cls === 'exam')}${wrongBtn(ex.id, wrong)}</div></div>`;
     };
     const units = bank.units.filter(u => !u.hidden && !u.pool);
     const exams = bank.exams || [];
@@ -182,11 +194,11 @@
       rv.splice(at < 0 ? rv.length : rv.indexOf(smallHtml[at]) + 1, 0, unitCard(u, 0));
     });
     exams.filter(e => e.review && !e.small).forEach(e => rv.push(exCard(e, 'review big', '📚', `（${e.n} 題）`)));
-    const mixP = progOf('all');
+    const mixP = progOf('all'), mixW = wrongN('all'), mixSt = [progTag(mixP), progTag(wprogOf('all')), doneLine('all'), wrongTag(mixW)].filter(Boolean).join('');
     rv.push(`<div class="unit review">
         <div class="unum">🎲</div>
-        <div class="uinfo"><b>${Z('綜合測驗')}</b><small>${Z('從整冊隨機出題')}</small>${mixP || RS.all ? `<div class="ustat">${progTag(mixP)}${doneLine('all')}</div>` : ''}</div>
-        <div class="ubtns">${startBtn('all', `#/play/${gid}/all/mix`, mixP)}</div></div>`);
+        <div class="uinfo"><b>${Z('綜合測驗')}</b><small>${Z('從整冊隨機出題')}</small>${mixSt ? `<div class="ustat">${mixSt}</div>` : ''}</div>
+        <div class="ubtns">${startBtn('all', `#/play/${gid}/all/mix`, mixP)}${wrongBtn('all', mixW)}</div></div>`);
     const ex = exams.filter(e => !e.review);
     const last = progs[0];
     app.innerHTML = `
@@ -210,7 +222,7 @@
     let pool = [];
     if (unitId === 'all') bank.units.forEach(u => { if (!u.hidden) u.questions.forEach(q => pool.push({ q, u })); });
     else { const uu = bank.units.find(x => x.id === unitId); if (uu) pool = unitPool(bank, uu, sec); }
-    if (mode === 'wrong') return shuffle(pool.filter(x => isWrong(L[x.q.id]))).slice(0, ROUND);
+    if (mode === 'wrong') return shuffle(scopePool(bank, unitId, sec).filter(x => isWrong(L[x.q.id]))).slice(0, ROUND);
     if (mode === 'exam') {   // 模擬考：範圍內的單元照考卷比例抽題
       const ex = (bank.exams || []).find(e => e.id === unitId);
       if (!ex) return [];
@@ -269,7 +281,7 @@
   }
 
   let session = null;
-  async function viewPlay(gid, unitId, mode, sec, fresh) {
+  async function viewPlay(gid, unitId, mode, sec, fresh, only) {   // only：成績頁的「錯題重練」，只練剛剛那一回錯的題目
     const g = findGrade(gid);
     if (!g) return viewMsg('找不到這一冊');
     let bank;
@@ -296,11 +308,11 @@
       $('#restart').onclick = () => { Store.setProgress(key, null); viewPlay(gid, unitId, mode, sec, true); };
       return;
     }
-    const list = pickQuestions(bank, unitId, mode, sec);
+    const list = only || pickQuestions(bank, unitId, mode, sec);
     if (!list.length) return viewMsg('沒有需要重練的題目，太棒了！');
     const u = bank.units.find(x => x.id === unitId);
-    const ex = mode === 'exam' && (bank.exams || []).find(e => e.id === unitId);
-    session = { gid, unitId, mode, sec, key, rid: uid(), list, i: 0, results: [], answers: [], exam: !!ex && !ex.review, title: ex ? ex.title : u ? u.title + (sec && secName(u, sec) ? `・${secName(u, sec)}` : '') : '綜合測驗' };
+    const ex = (bank.exams || []).find(e => e.id === unitId);
+    session = { gid, unitId, mode, sec, key, rid: uid(), list, i: 0, results: [], answers: [], exam: mode === 'exam' && !!ex && !ex.review, title: (ex ? ex.title : u ? u.title + (sec && secName(u, sec) ? `・${secName(u, sec)}` : '') : '綜合測驗') + (mode === 'wrong' ? '・錯題重練' : '') };
     window.scrollTo(0, 0);
     showQuestion();
   }
@@ -408,15 +420,20 @@
       ...(s.rid ? { rid: s.rid, rk: s.unitId, rm: s.mode, rn: s.list.length } : {}),
       correct: r.correct, given: r.given, ...(r.extra || {}),
       // 記下這次實際出的題目內容（數字每次不一樣），家長區才看得到當次的題目
-      ...(q.type === 'hand' ? { qtext: q.q, ans: q.a, vi: q.vi } : q.type === 'circle' ? { qtext: q.q, ans: q.at, vi: q.vi } : q.vi !== undefined ? {
+      ...(q.type === 'hand' ? { qtext: q.q, ans: q.a, vi: q.vi } : q.type === 'circle' ? { qtext: q.q, ans: q.at, vi: q.vi } : {
         vi: q.vi, qtext: q.q,
-        ...(q.type === 'choice' ? { opts: q.opts } : {}),
+        ...(q.type === 'choice' ? { opts: q.opts, ra: q.a } : {}),   // ra：正確的是第幾個
         ...(q.type === 'match' ? { left: q.left, right: q.right } : {}),
-        ...(q.type === 'order' ? { items: q.items } : {}),
+        ...(q.type === 'order' ? { items: q.items, ra: q.a } : {}),
         ...(['fill', 'write', 'draw', 'ring', 'tf'].includes(q.type) ? { ans: q.a } : {}),
-      } : {}),
+      }),
     });
   }
+
+  // 成績頁的「錯題重練」：這一回算錯的題目重新出一次（數字會換一組）。等爸媽批改的不算錯
+  function roundWrong(s) { return s.list.filter((_, k) => s.results[k] === false).map(({ q, u }) => ({ q, u })); }
+  const wrongBtnHtml = n => n ? `<button class="btn primary big" id="redo">${Z(`錯題重練（${n} 題）`)}</button>` : '';
+  function bindRedo(s, ws) { if ($('#redo')) $('#redo').onclick = () => viewPlay(s.gid, s.unitId, 'wrong', s.sec, true, ws); }
 
   function showSummary() {
     const s = session, pd = s.results.filter(x => x === 'p').length, n = s.results.filter(x => x === true).length, t = s.list.length - pd;
@@ -430,25 +447,31 @@
     else { const uu = bk.units.find(x => x.id === s.unitId); if (uu) unitPool(bk, uu, s.sec).forEach(({ q }) => { if (!L[q.id]) left++; }); }
     const rv = s.mode === 'exam' && (bk.exams || []).find(e => e.id === s.unitId);   // 總複習
     if (rv) bk.units.forEach(u => { if (rv.units.includes(u.id)) u.questions.forEach(q => { if (!L[q.id]) left++; }); });
+    const redo = roundWrong(s), isW = s.mode === 'wrong', ex = (bk.exams || []).find(e => e.id === s.unitId);
+    // 錯題重練每回有題數上限，這回都練對了但範圍裡還有錯題，就接著練
+    const more = isW && !redo.length ? scopePool(bk, s.unitId, s.sec).filter(x => isWrong(L[x.q.id])).length : 0;
     app.innerHTML = `
       <div class="card summary">
         <div class="stars">${'⭐'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
         <h1>${Z(t ? `答對 ${n} / ${t} 題` : '全部寫完了！')}</h1>
         ${pd ? `<p>${Z(`還有 ${pd} 題手寫的字，請爸爸媽媽到家長區看看。`)}</p>` : ''}
         <p>${Z(stars === 3 ? '全部答對，好厲害！' : stars >= 2 ? '很棒喔！再加油一點點！' : '沒關係，多練習就會越來越好！')}</p>
-        <p class="hint">${Z(left ? '這個範圍還有沒寫過的題目，「再練一回」會先出這些題。' : '這個範圍的題目都寫過了，再練會先出答錯的，再出比較久沒寫的。')}</p>
+        <p class="hint">${Z(isW ? '練對的題目會從錯題裡消失，還沒練對的下次可以再練。' : left ? '這個範圍還有沒寫過的題目，「再練一回」會先出這些題。' : '這個範圍的題目都寫過了，再練會先出答錯的，再出比較久沒寫的。')}</p>
         ${wrongs.length ? `<div class="wrong-list"><b>${Z('要再練習的題目：')}</b>${wrongs.map(x => `<div class="wq">${rich((x.vq || x.q).q)}</div>`).join('')}</div>` : ''}
         <div class="row">
-          <button class="btn primary big" id="again">${Z('再練一回')}</button>
+          ${wrongBtnHtml(redo.length)}${more ? `<button class="btn primary big" id="more">${Z('繼續練其他錯題')}</button>` : ''}
+          <button class="btn ${redo.length || more ? '' : 'primary '}big" id="again">${Z(isW && ex && !ex.review ? '再考一次' : '再練一回')}</button>
           <a class="btn big" href="#/g/${s.gid}">${Z('回單元列表')}</a>
         </div>
       </div>`;
-    $('#again').onclick = () => viewPlay(s.gid, s.unitId, s.mode === 'wrong' ? 'new' : s.mode, s.sec, true);
+    $('#again').onclick = () => viewPlay(s.gid, s.unitId, !isW ? s.mode : ex ? 'exam' : s.unitId === 'all' ? 'mix' : 'new', s.sec, true);
+    if (more) $('#more').onclick = () => viewPlay(s.gid, s.unitId, 'wrong', s.sec, true);
+    bindRedo(s, redo);
     R.beep(stars >= 2);
   }
 
   function examSummary(s, n, t, pd) {
-    const score = t ? Math.round(n / t * 100) : 0;
+    const score = t ? Math.round(n / t * 100) : 0, redo = roundWrong(s);
     const rows = s.list.map((x, k) => {
       const r = s.results[k], q = x.vq || x.q;
       return `<div class="erow ${r === 'p' ? 'pd' : r ? 'ok' : 'no'}"><span class="eno">${k + 1}</span><div class="eq">${rich(q.q)}
@@ -460,12 +483,14 @@
         <div class="score">${t ? score : '—'}<small>${Z('分')}</small></div>
         <p>${Z(`電腦批改的 ${t} 題答對 ${n} 題`)}${pd ? `${Z(`，還有 ${pd} 題手寫的請爸爸媽媽到家長區批改`)}` : ''}${Z('。')}</p>
         <div class="row">
-          <button class="btn primary big" id="again">${Z('再考一次')}</button>
+          ${wrongBtnHtml(redo.length)}
+          <button class="btn ${redo.length ? '' : 'primary '}big" id="again">${Z('再考一次')}</button>
           <a class="btn big" href="#/g/${s.gid}">${Z('回單元列表')}</a>
         </div>
       </div>
       <div class="card exam-review"><b>${Z('看看每一題')}</b>${rows}</div>`;
     $('#again').onclick = () => viewPlay(s.gid, s.unitId, 'exam', undefined, true);
+    bindRedo(s, redo);
     R.beep(score >= 70);
   }
 
@@ -579,7 +604,7 @@
     });
     return {
       ready: () => seq.length === q.items.length,
-      grade: () => ({ correct: seq.every((v, k) => v === q.a[k]), given: seq.map(i => q.items[i]).join(' → ') || NONE, answerHtml: q.a.map(i => esc(q.items[i])).join(' → ') }),
+      grade: () => ({ correct: seq.every((v, k) => v === q.a[k]), given: seq.map(i => q.items[i]).join(' → ') || NONE, answerHtml: q.a.map(i => rich(q.items[i])).join(' → ') }),
       lock: () => { locked = true; $$('.opt', el).forEach(b => b.disabled = true); },
     };
   }
@@ -1165,6 +1190,19 @@
   /* ---------------- 家長區 ---------------- */
   let parentFilter = 'all';
   let pSubj = null, pGrade = 'all';   // 家長區篩選：科目、冊（預設跟首頁選的科目）
+  /* 選擇題、排順序：紀錄裡有存當次的選項（opts／items）。v1.31 起也存正確的是哪一個（ra）；
+     之前的紀錄用題庫裡「題目和選項完全一樣」的那一組找答案，找不到就不標，不拿現在的選項硬湊。 */
+  function pastItems(a, info) {
+    const key = a.type === 'order' ? 'items' : 'opts', q = info && info.q;
+    const list = a[key] || (q && !q.variants && !a.qtext ? q[key] : null);
+    if (!list) return null;
+    let ra = a.ra;
+    if (ra === undefined && q) {
+      const same = [q].concat((q.variants || []).map(v => ({ ...q, ...v }))).find(v => (!a.qtext || v.q === a.qtext) && JSON.stringify(v[key]) === JSON.stringify(list));
+      if (same) ra = same.a;
+    }
+    return { list, ra };
+  }
   let parentOK = false; // 只在這次停留家長區時有效，離開就要重新答題
   async function viewParent() {
     if (!parentOK) {
@@ -1250,15 +1288,31 @@
         const qtext = a.qtext ? rich(a.qtext) : info ? rich(info.q.q) : esc(a.qid);
         let given = esc(a.given);
         const ansHtml = [].concat(a.ans === undefined ? [] : a.ans).map(x => /^[\u3105-\u3129ˊˇˋ˙ ]+$/.test(x) ? rich(`{{zy:${x}}}`) : esc(x)).join('、');
-        const opts = a.opts || (info && info.q.opts);
-        if (info && info.q.type === 'choice' && opts && a.given !== undefined && opts[a.given] !== undefined) given = rich(opts[a.given]);
+        const past = a.type === 'choice' || a.type === 'order' ? pastItems(a, info) : null;
+        let optsHtml = '';
+        if (a.type === 'choice') {
+          const g = typeof a.given === 'number' || /^\d+$/.test(a.given) ? +a.given : -1;
+          if (past) {
+            const ra = past.ra !== undefined ? past.ra : a.correct ? g : -1;
+            if (past.list[g] !== undefined) given = `(${g + 1}) ${rich(past.list[g])}`;
+            optsHtml = `<div class="ropts">${past.list.map((o, i) => `<span class="ropt${i === ra ? ' right' : i === g ? ' wrong' : ''}"><i>(${i + 1})</i>${rich(o)}${i === ra ? '<em>✔ 正確</em>' : ''}${i === g ? `<em>${i === ra ? '' : '✘ '}${esc(SITE.kid)}選的</em>` : ''}</span>`).join('')}</div>`;
+          } else {
+            if (g >= 0) given = `第 ${g + 1} 個選項`;
+            optsHtml = '<div class="rnote">這筆舊紀錄沒有存當時的選項</div>';
+          }
+        }
+        if (a.type === 'order') {
+          if (a.given !== NONE) given = String(a.given).split(' → ').map(x => rich(x)).join(' → ');
+          if (past) optsHtml = `<div class="ropts">${past.list.map(o => `<span class="ropt">${rich(o)}</span>`).join('')}</div>${!a.correct && past.ra ? `<div class="rnote">正確順序：${past.ra.map(i => rich(past.list[i])).join(' → ')}</div>` : ''}`;
+        }
         if (a.type === 'match' && a.left && a.right) {
           const lk = String(a.given || '').split(',');
-          given = '<span class="mpairs">' + a.left.map((l, i) => `<span class="mpair">${rich(l)} → ${lk[i] !== '' && a.right[+lk[i]] !== undefined ? rich(a.right[+lk[i]]) : '？'} ${lk[i] !== '' && +lk[i] === i ? '✔' : '✘'}</span>`).join('') + '</span>';
+          given = '<span class="mpairs">' + a.left.map((l, i) => `<span class="mpair">${rich(l)} → ${lk[i] !== '' && a.right[+lk[i]] !== undefined ? rich(a.right[+lk[i]]) : '？'} ${lk[i] !== '' && +lk[i] === i ? '✔' : `✘（正確：${rich(a.right[i])}）`}</span>`).join('') + '</span>';
         }
         return `<div class="rec ${a.correct ? 'ok' : 'no'}">
           <div class="rmeta">${fmt(a.ts)}・${esc(a.device || '')}・${info ? esc(info.u.title) : ''}・${TYPE_NAME[a.type] || ''}</div>
           <div class="rq">${qtext}</div>
+          ${optsHtml}
           <div class="rg">${esc(SITE.kid)}的答案：<b>${given}</b> ${a.type === 'hand' ? `${a.pending ? '' : a.correct ? '⭕' : '❌'}<br>參考答案：${ansHtml}` : `${a.correct ? '⭕' : '❌'}${!a.correct && a.ans !== undefined && a.type !== 'tf' ? `（正確答案：${ansHtml}）` : ''}`}
             ${a.formula !== undefined ? `<br>電腦讀到的算式：<b>${esc(a.formula || (a.skip && !a.img ? NONE : '（讀不出來）'))}</b> ${a.fok === true ? '✔' : '⚠️'}` : ''}
             ${a.type === 'draw' ? `<br>電腦數到的 ○：<b>${esc(a.dcount)} 個</b>${a.dcross ? `，劃掉 ${esc(a.dcross)} 個` : ''}` : ''}

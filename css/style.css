@@ -468,3 +468,18 @@ table.stat .btn.mini { min-height: 30px; padding: 2px 8px; }
 .cpick.zyopt { border-radius: 30%; padding: 4px 8px; font-size: .8em; }
 /* 送出後，沒寫的手寫區用紅色虛線框標出來 */
 canvas.hand.missed, .ringbox.missed { border: 3px dashed var(--no); background: #fce8e6; }
+
+/* 家長區：當次的選項 */
+.ropts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.ropt { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; max-width: 100%; padding: 4px 10px; border: 2px solid var(--line); border-radius: 10px; background: #fff; }
+.ropt i { font-style: normal; color: #6b7a90; font-size: 14px; }
+.ropt em { font-style: normal; font-size: 14px; font-weight: 700; }
+.ropt.right { border-color: var(--ok); background: #e6f4ea; }
+.ropt.wrong { border-color: var(--no); background: #fdecea; }
+.ropt svg, .rnote svg, .rg svg { max-height: 80px; width: auto; vertical-align: middle; }
+.ropt .pic, .rg .pic { font-size: 20px; }
+.rnote { font-size: 15px; color: #5a6678; margin: 4px 0; }
+.ropt .zyword { font-size: 1.5em; }
+.ropt svg, .rnote svg, .rg svg { display: inline-block; }
+.rnote > *, .rg b > * { vertical-align: middle; }
+.rnote > div, .rg b > div { display: inline-block; }
