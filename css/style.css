@@ -466,3 +466,5 @@ table.stat .btn.mini { min-height: 30px; padding: 2px 8px; }
 .cpick.wrong { border-color: var(--no); background: #fce8e6; text-decoration: line-through; }
 .cpick:disabled { color: inherit; opacity: 1; cursor: default; }
 .cpick.zyopt { border-radius: 30%; padding: 4px 8px; font-size: .8em; }
+/* 送出後，沒寫的手寫區用紅色虛線框標出來 */
+canvas.hand.missed, .ringbox.missed { border: 3px dashed var(--no); background: #fce8e6; }

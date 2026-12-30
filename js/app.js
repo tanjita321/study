@@ -7,6 +7,7 @@
   // 每回題數：家長區設定（10/15/20，所有裝置共用），單元練習、小複習、綜合測驗照這個；模擬考、總複習題數固定
   const ROUNDS = [10, 15, 20];
   const roundN = () => { const v = +Store.setting('round', 10); return ROUNDS.includes(v) ? v : 10; };
+  const NONE = '（沒寫）';
   const TYPE_NAME = { tf: '是非題', choice: '選擇題', fill: '填空題', match: '連連看', order: '排順序', write: '手寫算式', draw: '畫圖算算看', ring: '十個一圈', hand: '手寫題', circle: '圈圈看' };
   const banks = {};
   // 科目：數學 GRADES、國語 CGRADES（在 data/grades.js）
@@ -363,18 +364,21 @@
           <button class="btn ghost speak" id="speak" title="唸題目">🔊</button></div>
         <div class="qbody" id="qbody"></div>
         <div class="feedback hidden" id="fb"></div>
-        <div class="qfoot"><button class="btn primary big" id="check" disabled>${Z(s.exam ? (s.i + 1 < s.list.length ? '下一題 →' : '交卷') : '對答案')}</button></div>
+        <div class="qfoot"><button class="btn primary big" id="check">${Z(s.exam ? (s.i + 1 < s.list.length ? '下一題 →' : '交卷') : '對答案')}</button></div>
       </div>`;
     $('#speak').onclick = () => R.speak(q.q);
-    const ctrl = s.ctrl = TYPES[q.type](q, $('#qbody'), () => { $('#check').disabled = !ctrl.ready(); });
-    $('#check').onclick = () => grade(q, u, ctrl);
+    const ctrl = s.ctrl = TYPES[q.type](q, $('#qbody'), () => {});
+    // 沒寫完也能送出（算錯）。剛換題的 0.6 秒內不收，免得連點兩下把下一題空白送出去
+    const t0 = Date.now();
+    $('#check').onclick = () => { if (Date.now() - t0 > 600) grade(q, u, ctrl); };
   }
 
   async function grade(q, u, ctrl) {
     const s = session;
-    const r = ctrl.grade();
+    const skip = !ctrl.ready(), r = ctrl.grade();
+    if (skip) { r.correct = false; r.pending = false; r.extra = { ...r.extra, pending: false, skip: true }; }   // 有沒寫的就算錯，不用等家長判
     ctrl.lock && ctrl.lock();
-    s.answers[s.i] = r.answerHtml;
+    s.answers[s.i] = r.answerHtml + (skip ? `<small>${Z('（沒寫完）')}</small>` : '');
     const fb = $('#fb');
     fb.classList.remove('hidden');
     fb.className = 'feedback ' + (r.pending ? 'pend' : r.correct ? 'ok' : 'no');
@@ -382,7 +386,7 @@
       ? `<div class="big-mark">📝</div><div>${Z((r.note || '') + '寫好了！請爸爸媽媽看看寫得對不對。')}<br>${Z('參考答案：')}<span class="ans">${r.answerHtml}</span></div>`
       : r.correct
       ? `<div class="big-mark">⭕</div><div>${Z('答對了！')}${r.note ? '<br><small>' + esc(r.note) + '</small>' : ''}</div>`
-      : `<div class="big-mark">✖️</div><div>${Z('再想想看喔！')}<br>${Z('正確答案：')}<span class="ans">${r.answerHtml}</span></div>`;
+      : `<div class="big-mark">✖️</div><div>${Z(skip ? '還有沒寫完的地方，這題算錯喔！' : '再想想看喔！')}<br>${Z('正確答案：')}<span class="ans">${r.answerHtml}</span></div>`;
     s.results[s.i] = r.pending ? 'p' : r.correct;
     if (s.exam) {   // 模擬考：像真的考試，寫完一題就換下一題，最後交卷才看分數
       saveAttempt(q, u, r); saveProgress(s.results.length >= s.list.length);
@@ -466,6 +470,8 @@
   }
 
   /* ---------------- 題型 ---------------- */
+  const png = (hc, bg) => hc.isEmpty() ? undefined : hc.toPNG(bg);            // 沒寫就不存空白圖
+  const missed = (hc, box) => box.classList.toggle('missed', hc.isEmpty());   // 送出後，沒寫的格子用紅框標出來
   function tf(q, el, changed) {
     let v = null;
     el.innerHTML = `<div class="qtext">${rich(q.q)}</div>
@@ -473,7 +479,7 @@
     $$('.opt', el).forEach(b => b.onclick = () => { v = b.dataset.v === '1'; $$('.opt', el).forEach(x => x.classList.toggle('sel', x === b)); changed(); });
     return {
       ready: () => v !== null,
-      grade: () => ({ correct: v === q.a, given: v ? '⭕' : '❌', answerHtml: q.a ? '⭕ ' + Z('對') : '❌ ' + Z('錯') }),
+      grade: () => ({ correct: v === q.a, given: v === null ? NONE : v ? '⭕' : '❌', answerHtml: q.a ? '⭕ ' + Z('對') : '❌ ' + Z('錯') }),
       lock: () => $$('.opt', el).forEach(b => b.disabled = true),
     };
   }
@@ -484,7 +490,7 @@
     $$('.opt', el).forEach(b => b.onclick = () => { v = +b.dataset.i; $$('.opt', el).forEach(x => x.classList.toggle('sel', x === b)); changed(); });
     return {
       ready: () => v !== null,
-      grade: () => ({ correct: v === q.a, given: v, answerHtml: rich(q.opts[q.a]) }),
+      grade: () => ({ correct: v === q.a, given: v === null ? NONE : v, answerHtml: rich(q.opts[q.a]) }),
       lock: () => $$('.opt', el).forEach((b, i) => { b.disabled = true; if (i === q.a) b.classList.add('right'); }),
     };
   }
@@ -503,8 +509,8 @@
     });
     return {
       ready: () => vals.every(v => v !== ''),
-      grade: () => ({ correct: vals.every((v, i) => +v === q.a[i]), given: vals.join('、'), answerHtml: q.a.join('、') }),
-      lock: () => { locked = true; $$('.blank[data-b]', el).forEach((b, i) => b.classList.add(+vals[i] === q.a[i] ? 'right' : 'wrong')); },
+      grade: () => ({ correct: vals.every((v, i) => +v === q.a[i]), given: vals.map(v => v || NONE).join('、'), answerHtml: q.a.join('、') }),
+      lock: () => { locked = true; $$('.blank[data-b]', el).forEach((b, i) => b.classList.add(vals[i] !== '' && +vals[i] === q.a[i] ? 'right' : 'wrong')); },
     };
   }
   function match(q, el, changed) {
@@ -573,7 +579,7 @@
     });
     return {
       ready: () => seq.length === q.items.length,
-      grade: () => ({ correct: seq.every((v, k) => v === q.a[k]), given: seq.map(i => q.items[i]).join(' → '), answerHtml: q.a.map(i => esc(q.items[i])).join(' → ') }),
+      grade: () => ({ correct: seq.every((v, k) => v === q.a[k]), given: seq.map(i => q.items[i]).join(' → ') || NONE, answerHtml: q.a.map(i => esc(q.items[i])).join(' → ') }),
       lock: () => { locked = true; $$('.opt', el).forEach(b => b.disabled = true); },
     };
   }
@@ -586,13 +592,11 @@
       <canvas class="hand formula" id="fcv"></canvas>
       <div class="pad-tools small"><button class="btn" id="fundo">${Z('↩️ 擦一筆')}</button><button class="btn" id="fclr">${Z('🧽 全部擦')}</button></div>
       <div class="wans">${Z('答：')}<button class="blank" id="ablank">?</button> ${Z(q.unit || '')}</div>`;
-    const hc = new R.HandCanvas($('#fcv', el), {
-      onChange: () => {
-        seen = hc.isEmpty() ? '' : HandRec.recognize(hc.strokes, fchars).text;
-        $('#fseen', el).textContent = seen || '（還沒寫）';
-        changed();
-      },
-    });
+    const read = () => {   // 剛寫完就按對答案時，批改前也會再認一次
+      seen = hc.isEmpty() ? '' : HandRec.recognize(hc.strokes, fchars).text;
+      $('#fseen', el).textContent = seen || '（還沒寫）';
+    };
+    const hc = new R.HandCanvas($('#fcv', el), { onChange: () => { read(); changed(); } });
     $('#fundo', el).onclick = () => !locked && hc.undo();
     $('#fclr', el).onclick = () => !locked && hc.clear();
     const blank = $('#ablank', el);
@@ -607,16 +611,17 @@
     return {
       ready: () => ans !== '' && !hc.isEmpty(),
       grade: () => {
-        const ansOk = +ans === q.a, f = checkFormula();
+        read();
+        const ansOk = ans !== '' && +ans === q.a, f = checkFormula();
         const pending = f !== true;
         return {
-          correct: ansOk, given: ans,
+          correct: ansOk, given: ans || NONE,
           note: f === true ? '算式也寫對了！' : '算式請爸爸媽媽看一下喔。',
           answerHtml: `${q.a} ${esc(q.unit || '')}`,
-          extra: { formula: seen, fok: f, pending, img: hc.toPNG() },
+          extra: { formula: seen, fok: f, pending, img: png(hc) },
         };
       },
-      lock: () => { locked = true; blank.classList.add(+ans === q.a ? 'right' : 'wrong'); },
+      lock: () => { locked = true; missed(hc, $('#fcv', el)); blank.classList.add(ans !== '' && +ans === q.a ? 'right' : 'wrong'); },
       destroy: () => hc.destroy(),
     };
   }
@@ -627,19 +632,18 @@
     host.innerHTML = `<div class="wlabel"><span>${Z('算式：')}</span><span class="seen">電腦看到：<b class="fseen">（還沒寫）</b></span></div>
       <canvas class="hand formula"></canvas>
       <div class="pad-tools small"><button class="btn fundo">${Z('↩️ 擦一筆')}</button><button class="btn fclr">${Z('🧽 全部擦')}</button></div>`;
-    const hc = new R.HandCanvas($('canvas', host), {
-      onChange: () => {
-        seen = hc.isEmpty() ? '' : HandRec.recognize(hc.strokes, fchars).text;
-        $('.fseen', host).textContent = seen || '（還沒寫）';
-        changed();
-      },
-    });
+    const read = () => {
+      seen = hc.isEmpty() ? '' : HandRec.recognize(hc.strokes, fchars).text;
+      $('.fseen', host).textContent = seen || '（還沒寫）';
+    };
+    const hc = new R.HandCanvas($('canvas', host), { onChange: () => { read(); changed(); } });
     $('.fundo', host).onclick = () => !isLocked() && hc.undo();
     $('.fclr', host).onclick = () => !isLocked() && hc.clear();
     return {
       hc,
       seen: () => seen,
       check() {
+        read();
         const m = seen.match(/^(\d+)([+\-×÷])(\d+)=(\d+)$/);
         if (!m) return null;
         const a = +m[1], b = +m[3], r = +m[4];
@@ -658,8 +662,8 @@
     return {
       vals,
       ready: () => vals.every(v => v !== ''),
-      ok: () => vals.every((v, i) => +v === answers[i]),
-      lock: () => $$('.blank[data-b]', host).forEach((b, i) => b.classList.add(+vals[i] === answers[i] ? 'right' : 'wrong')),
+      ok: () => vals.every((v, i) => v !== '' && +v === answers[i]),
+      lock: () => $$('.blank[data-b]', host).forEach((b, i) => b.classList.add(vals[i] !== '' && +vals[i] === answers[i] ? 'right' : 'wrong')),
     };
   }
 
@@ -754,18 +758,18 @@
       grade: () => {
         res = countCircles(hc.strokes);
         const drawOk = res.n === d.n && res.x === (d.x || 0);
-        const ansOk = !hasAns || +ans === q.a;
+        const ansOk = !hasAns || (ans !== '' && +ans === q.a);
         const f = fp ? fp.check() : true;
         const notes = [`電腦數到 ${res.n} 個 ○` + (d.x || res.x ? `，劃掉 ${res.x} 個` : '') + (drawOk ? '，畫對了！' : '')];
         if (fp) notes.push(f === true ? '算式也寫對了！' : '算式請爸爸媽媽看一下喔。');
         const want = `要畫 ${d.n} 個 ○` + (d.x ? `，再劃掉 ${d.x} 個` : '');
         return {
-          correct: drawOk && ansOk, given: hasAns ? ans : `${res.n} 個○`, note: notes.join(''),
+          correct: drawOk && ansOk, given: hasAns ? ans || NONE : `${res.n} 個○`, note: notes.join(''),
           answerHtml: `<span class="aline">${Z(want)}</span>` + (hasAns ? `<span class="aline">${Z('答：')}${q.a} ${esc(q.unit || '')}</span>` : '') + (!drawOk && ansOk ? `<span class="aline"><small>${esc(notes[0])}</small></span>` : ''),
-          extra: { dcount: res.n, dcross: res.x, img2: hc.toPNG(), pending: (!!fp && f !== true) || (!drawOk && ansOk), ...(fp ? { formula: fp.seen(), fok: f, img: fp.hc.toPNG() } : {}) },
+          extra: { dcount: res.n, dcross: res.x, img2: png(hc), pending: (!!fp && f !== true) || (!drawOk && ansOk), ...(fp ? { formula: fp.seen(), fok: f, img: png(fp.hc) } : {}) },
         };
       },
-      lock: () => { locked = true; shown = true; hc.draw(); if (blank) blank.classList.add(+ans === q.a ? 'right' : 'wrong'); },
+      lock: () => { locked = true; shown = true; hc.draw(); missed(hc, $('#dcv', el)); if (fp) missed(fp.hc, $('#fpart canvas', el)); if (blank) blank.classList.add(ans !== '' && +ans === q.a ? 'right' : 'wrong'); },
       destroy: () => { hc.destroy(); fp && fp.hc.destroy(); },
     };
   }
@@ -823,12 +827,12 @@
         const note = `電腦看到 ${loops.length} 圈` + (counts.length ? `（${counts.map(c => c + ' 個').join('、')}）` : '') + (ringOk ? '，圈對了！' : '');
         const g = geo(), fs = Math.round(g.cell * 0.55);
         return {
-          correct: ringOk && bl.ok(), given: bl.vals.join('、'), note,
+          correct: ringOk && bl.ok(), given: bl.vals.map(v => v || NONE).join('、'), note,
           answerHtml: `<span class="aline">${Z(`每 10 個圈一圈，要圈 ${tens} 圈。`)}</span><span class="aline">${rich(q.ask, i => `<b>${q.a[i]}</b>`)}</span>` + (!ringOk ? `<span class="aline"><small>${esc(note)}</small></span>` : ''),
-          extra: { rings: counts.join(',') || '0', pending: !ringOk && bl.ok(), img: hc.toPNG(x => { x.font = fs + 'px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; g.pts.forEach(p => x.fillText(e, p.x, p.y)); }) },
+          extra: { rings: counts.join(',') || '0', pending: !ringOk && bl.ok(), img: png(hc, x => { x.font = fs + 'px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; g.pts.forEach(p => x.fillText(e, p.x, p.y)); }) },
         };
       },
-      lock: () => { locked = true; shown = true; calc(); hc.draw(); bl.lock(); },
+      lock: () => { locked = true; shown = true; calc(); hc.draw(); missed(hc, box); bl.lock(); },
       destroy: () => { hc.destroy(); ro.disconnect(); },
     };
   }
@@ -997,18 +1001,19 @@
     return {
       ready: () => slots.length > 0 && slots.every(s => !s.hc.isEmpty()) && taps.every(t => t.v !== null),
       grade: () => {
-        if (!taps.length) return { correct: false, pending: true, given: '（手寫）', answerHtml: ansShow(q.a), extra: { pending: true, img: composite() } };
+        const wrote = slots.some(s => !s.hc.isEmpty()), img = wrote ? composite() : undefined;
+        if (!taps.length) return { correct: false, pending: true, given: wrote ? '（手寫）' : NONE, answerHtml: ansShow(q.a), extra: { pending: true, img } };
         // 圈錯了就算答錯；圈對了，手寫的字等家長判
         const ok = taps.every((t, k) => t.v === q.tap[k]), bad = q.tapt.join('、');
         return {
           correct: false, pending: ok, note: ok ? '錯字圈對了！' : '',
-          given: `圈「${taps.map(t => t.cs[t.v]).join('、')}」${ok ? '（圈對了）' : `（圈錯了，錯字是「${bad}」）`}＋手寫`,
+          given: (taps.some(t => t.v === null) ? `沒圈錯字（錯字是「${bad}」）` : `圈「${taps.map(t => t.cs[t.v]).join('、')}」${ok ? '（圈對了）' : `（圈錯了，錯字是「${bad}」）`}`) + (wrote ? '＋手寫' : '＋沒寫字'),
           answerHtml: Z(`錯字是「${bad}」，要改成「${q.a.join('、')}」`),
-          extra: { ...(ok ? { pending: true } : {}), img: composite() },
+          extra: { ...(ok ? { pending: true } : {}), img },
         };
       },
       lock: () => {
-        locked = true; el.classList.add('locked');
+        locked = true; el.classList.add('locked'); slots.forEach(s => missed(s.hc, s.cv));
         taps.forEach((t, k) => picks(t, el).forEach(b => { const j = +b.dataset.j; b.disabled = true; if (j === q.tap[k]) b.classList.add('right'); else if (t.v === j) b.classList.add('wrong'); }));
       },
       destroy: () => { if (zoom) zoom.close(false); slots.forEach(s => s.hc.destroy()); },
@@ -1035,7 +1040,7 @@
       <p class="hint">${Z(hasTap ? '點一下多出來的字，把它圈起來。點錯了再點別的字。' : '點一下對的字，把它圈起來。')}</p>`;
     const paint = () => $$('.cpick', el).forEach(b => b.classList.toggle('on', v[+b.dataset.g] === +b.dataset.j));
     $$('.cpick', el).forEach(b => b.onclick = () => { if (locked) return; v[+b.dataset.g] = +b.dataset.j; paint(); changed(); });
-    const word = (g, j) => j === null || j === undefined ? '？' : groups[g].items[j];
+    const word = (g, j) => j === null || j === undefined ? NONE : groups[g].items[j];
     return {
       ready: () => v.every(x => x !== null),
       grade: () => ({ correct: v.every((x, g) => x === q.a[g]), given: v.map((x, g) => word(g, x)).join('、'), answerHtml: q.a.map((x, g) => ansShow(word(g, x))).join('、') }),
@@ -1249,16 +1254,16 @@
         if (info && info.q.type === 'choice' && opts && a.given !== undefined && opts[a.given] !== undefined) given = rich(opts[a.given]);
         if (a.type === 'match' && a.left && a.right) {
           const lk = String(a.given || '').split(',');
-          given = '<span class="mpairs">' + a.left.map((l, i) => `<span class="mpair">${rich(l)} → ${lk[i] !== '' && a.right[+lk[i]] !== undefined ? rich(a.right[+lk[i]]) : '？'} ${+lk[i] === i ? '✔' : '✘'}</span>`).join('') + '</span>';
+          given = '<span class="mpairs">' + a.left.map((l, i) => `<span class="mpair">${rich(l)} → ${lk[i] !== '' && a.right[+lk[i]] !== undefined ? rich(a.right[+lk[i]]) : '？'} ${lk[i] !== '' && +lk[i] === i ? '✔' : '✘'}</span>`).join('') + '</span>';
         }
         return `<div class="rec ${a.correct ? 'ok' : 'no'}">
           <div class="rmeta">${fmt(a.ts)}・${esc(a.device || '')}・${info ? esc(info.u.title) : ''}・${TYPE_NAME[a.type] || ''}</div>
           <div class="rq">${qtext}</div>
           <div class="rg">${esc(SITE.kid)}的答案：<b>${given}</b> ${a.type === 'hand' ? `${a.pending ? '' : a.correct ? '⭕' : '❌'}<br>參考答案：${ansHtml}` : `${a.correct ? '⭕' : '❌'}${!a.correct && a.ans !== undefined && a.type !== 'tf' ? `（正確答案：${ansHtml}）` : ''}`}
-            ${a.formula !== undefined ? `<br>電腦讀到的算式：<b>${esc(a.formula || '（讀不出來）')}</b> ${a.fok === true ? '✔' : '⚠️'}` : ''}
+            ${a.formula !== undefined ? `<br>電腦讀到的算式：<b>${esc(a.formula || (a.skip && !a.img ? NONE : '（讀不出來）'))}</b> ${a.fok === true ? '✔' : '⚠️'}` : ''}
             ${a.type === 'draw' ? `<br>電腦數到的 ○：<b>${esc(a.dcount)} 個</b>${a.dcross ? `，劃掉 ${esc(a.dcross)} 個` : ''}` : ''}
             ${a.type === 'ring' ? `<br>電腦看到的圈：<b>${esc(a.rings)}</b>（每圈圈住幾個）` : ''}
-            ${a.pending ? '<span class="tag warn">待確認</span>' : ''}${a.reviewed ? '<span class="tag">家長已改判</span>' : ''}</div>
+            ${a.skip ? '<span class="tag warn">沒寫完就送出</span>' : ''}${a.pending ? '<span class="tag warn">待確認</span>' : ''}${a.reviewed ? '<span class="tag">家長已改判</span>' : ''}</div>
           ${a.img && !a.img.startsWith('data:') ? `<img class="rimg" src="${esc(a.img)}" loading="lazy" alt="手寫">` : a.img ? `<img class="rimg" src="${a.img}" alt="手寫">` : ''}
           ${a.img2 && !a.img2.startsWith('data:') ? `<img class="rimg" src="${esc(a.img2)}" loading="lazy" alt="畫的圖">` : a.img2 ? `<img class="rimg" src="${a.img2}" alt="畫的圖">` : ''}
           ${['write', 'fill', 'draw', 'ring', 'hand'].includes(a.type) ? `<div class="rbtns"><button class="btn" data-aid="${esc(a.aid)}" data-c="1">判為對 ⭕</button><button class="btn" data-aid="${esc(a.aid)}" data-c="0">判為錯 ❌</button></div>` : ''}
