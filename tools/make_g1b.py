@@ -331,7 +331,7 @@ def build(b):
         h1 = [ri(1, 3) for _ in range(ri(2, 3))]; h2 = [ri(1, 3) for _ in range(ri(2, 3))]
         if sum(h1) != sum(h2): break
     b.choice_fixed(u, '哪一堆積木比較多？', [f'{{{{cubes:{",".join(map(str, h1))}}}}}', f'{{{{cubes:{",".join(map(str, h2))}}}}}'], 0 if sum(h1) > sum(h2) else 1)
-    FIG = {'house': {'triangle': 1, 'square': 2, 'rect': 1, 'circle': 1},
+    FIG = {'house': {'triangle': 1, 'square': 1, 'rect': 2, 'circle': 1},
            'rocket': {'triangle': 3, 'rect': 1, 'circle': 2},
            'robot': {'triangle': 1, 'square': 1, 'rect': 5, 'circle': 2}}
     NM = {'triangle': '三角形', 'circle': '圓形', 'rect': '長方形', 'square': '正方形'}
